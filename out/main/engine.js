@@ -11331,7 +11331,12 @@ function topLook(look, color, fontSize, pad) {
       return { style: "Top", tags: "" };
   }
 }
-function buildAss(lines, styleId, playResX, playResY, top, overrides) {
+function buildAss(lines, styleId, playResX, playResY, top, overrides, desi) {
+  const d = nzlDesi(desi);
+  if (d.enabled) {
+    const forcedFont = desiFontFor(d.script, overrides.language);
+    if (forcedFont) overrides = { ...overrides, font: forcedFont };
+  }
   const preset = local.resolveCaptionPreset(styleId, overrides);
   if (!preset) return "";
   const px = (share) => Math.max(0, Math.round(share * playResX));
@@ -11354,6 +11359,8 @@ function buildAss(lines, styleId, playResX, playResY, top, overrides) {
   const designedSize = Math.max(fixed(12), px((local.findPreset(styleId) ?? preset).size));
   const topFontSize = Math.max(fixed(12), Math.round(designedSize * 0.85 * (top?.sizeScale ?? 1)));
   const topPad = Math.max(fixed(4), Math.round(playResX * 0.012 * (top?.sizeScale ?? 1)));
+  const arabicScript = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const rlo = (s) => d.enabled && d.rtl && arabicScript.test(String(s || "")) ? "\u202E" + s + "\u202C" : s;
   const header = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -11378,8 +11385,8 @@ function buildAss(lines, styleId, playResX, playResY, top, overrides) {
     const ty = Math.round(top.pos.y * playResY);
     const look = topLook(top.look, top.color, topFontSize, topPad);
     const at = `\\pos(${tx},${ty})\\fad(150,250)`;
-    if (look.under) events.push(`Dialogue: 19,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.under}}${esc(top.text)}`);
-    events.push(`Dialogue: 20,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.tags}}${esc(top.text)}`);
+    if (look.under) events.push(`Dialogue: 19,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.under}}${rlo(esc(top.text))}`);
+    events.push(`Dialogue: 20,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.tags}}${rlo(esc(top.text))}`);
   }
   const enterMs = Math.max(60, Math.round(preset.motion.enterMs ?? 220));
   const accentMs = Math.max(60, Math.round(preset.motion.accentMs ?? 150));
@@ -11413,7 +11420,7 @@ function buildAss(lines, styleId, playResX, playResY, top, overrides) {
       const isFirst = i === 0;
       const shown = preset.reveal === "word" ? [i] : preset.reveal === "accumulate" ? range(0, i) : range(0, line.words.length - 1);
       const parts = shown.map((j) => {
-        const text = esc(local.applyCase(line.words[j].text, preset.textCase));
+        const text = rlo(esc(local.applyCase(line.words[j].text, preset.textCase)));
         const mine = own2(wordBase + j);
         const big = j === emph ? `\\fscx${grow}\\fscy${grow}` : "";
         const unbig = j === emph ? "{\\fscx100\\fscy100}" : "";
@@ -12655,6 +12662,24 @@ function remapTime(t, keep) {
   return acc;
 }
 function nzlNum(v, lo, hi, fallback) { return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback; }
+function nzlDesi(raw) {
+  const x = raw && typeof raw === "object" ? raw : {};
+  return {
+    enabled: x.enabled === true,
+    script: ["auto", "arabic", "devanagari", "latin"].includes(x.script) ? x.script : "auto",
+    rtl: x.rtl === true,
+    romanize: x.romanize === true
+  };
+}
+function desiFontFor(script, detected) {
+  if (script === "arabic") return "Noto Nastaliq Urdu";
+  if (script === "devanagari") return "Noto Sans Devanagari";
+  if (script === "latin") return void 0;
+  const lang = String(detected || "").toLowerCase();
+  if (lang === "ur" || lang === "fa" || lang === "ar") return "Noto Naskh Arabic";
+  if (lang === "hi" || lang === "mr" || lang === "ne") return "Noto Sans Devanagari";
+  return void 0;
+}
 function nzlSettings(raw) {
   const x = raw && typeof raw === "object" ? raw : {};
   const part = (k) => x[k] && typeof x[k] === "object" ? x[k] : {};
@@ -12687,7 +12712,7 @@ function atempoChain(speed) {
   out.push(`atempo=${left.toFixed(4)}`);
   return out.join(",") + ",";
 }
-function buildVideoFilter(aspect, layout, assPath, srcW, srcH, fontsDir, crop, follow, resolution, stack, editPreset) {
+function buildVideoFilter(aspect, layout, assPath, srcW, srcH, fontsDir, crop, follow, resolution, stack, editPreset, desiMode) {
   const { w, h } = targetSize(aspect, resolution);
   const unit = Math.min(w, h) / 1080;
   const blurR = (r) => Math.max(1, Math.round(r * unit));
@@ -12749,11 +12774,14 @@ function buildVideoFilter(aspect, layout, assPath, srcW, srcH, fontsDir, crop, f
     if (fx.mirror.h) chain += ",hflip";
     if (fx.mirror.v) chain += ",vflip";
   }
-  if (assPath) chain += `,${assFilter(assPath, fontsDir)}`;
+  if (assPath) chain += `,${assFilter(assPath, fontsDir, desiMode)}`;
   return { filter: rotatePrefix + chain, w, h };
 }
-function assFilter(assPath, fontsDir) {
-  return `ass='${local.escapeFilterPath(assPath)}'${fontsDir ? `:fontsdir='${local.escapeFilterPath(fontsDir)}'` : ""}`;
+
+function assFilter(assPath, fontsDir, desi) {
+  const d = nzlDesi(desi);
+  const shaping = d.enabled && (d.script === "arabic" || d.script === "devanagari" || d.rtl) ? ":shaping=complex" : "";
+  return `ass='${local.escapeFilterPath(assPath)}'${fontsDir ? `:fontsdir='${local.escapeFilterPath(fontsDir)}'` : ""}${shaping}`;
 }
 function logoFilters(logo, from, to, input, W, H) {
   const box = logoBox(logo, W, H);
@@ -12868,7 +12896,9 @@ async function renderClip(o) {
     const s = remapTime(Math.max(wd.start, inKeep.start), keep) / speed;
     const e = remapTime(Math.min(wd.end, inKeep.end), keep) / speed;
     const key = `${Math.round(wd.start * 1e3)}|${Math.round(wd.end * 1e3)}`;
-    const text = (o.editedKeys || []).includes(key) ? wd.text : hinglishWord(wd.text);
+    const d = nzlDesi(o.settings?.desiMode);
+    const wantsRoman = d.enabled && (d.romanize || d.script === "latin");
+    const text = (o.editedKeys || []).includes(key) || !wantsRoman ? wd.text : hinglishWord(wd.text);
     if (e > s) clipWords.push({ text, start: s, end: e });
   }
   const preset = local.findPreset(settings.captionStyle);
@@ -12895,7 +12925,7 @@ async function renderClip(o) {
   if (missing > 0) o.log(`${missing} added text(s) had no drawn card or no time on screen in this clip, so they are left out.`);
   const logo = resolveLogo(settings.logo);
   const layered = texts.length > 0 || Boolean(logo);
-  const vf = buildVideoFilter(settings.aspect, settings.layout, useAss && !layered ? assPath : null, o.sourceWidth, o.sourceHeight, o.fontsDir, settings.crop, follow, settings.resolution, settings.stack, settings.editPreset);
+  const vf = buildVideoFilter(settings.aspect, settings.layout, useAss && !layered ? assPath : null, o.sourceWidth, o.sourceHeight, o.fontsDir, settings.crop, follow, settings.resolution, settings.stack, settings.editPreset, settings.desiMode);
   if (layered) {
     parts.push(`[vc]${speedVf}${vf.filter}[vbase]`);
     let cur = "[vbase]";
@@ -13175,7 +13205,8 @@ function clipSettingsFrom(options) {
     ...options.music ? { music: options.music } : {},
     ...options.resolution && options.resolution !== "auto" ? { resolution: options.resolution } : {},
     ...options.stack ? { stack: options.stack } : {},
-    ...options.editPreset ? { editPreset: options.editPreset } : {}
+    ...options.editPreset ? { editPreset: options.editPreset } : {},
+    ...options.desiMode ? { desiMode: options.desiMode } : {}
   };
 }
 function resolveRange(options, duration2) {

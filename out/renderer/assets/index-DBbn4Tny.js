@@ -14721,6 +14721,9 @@ const CAPTION_FONT_FILES = {
   "Plus Jakarta Sans ExtraBold": "PlusJakartaSans-ExtraBold.ttf",
   "Poppins ExtraBold": "Poppins-ExtraBold.ttf",
   Righteous: "Righteous-Regular.ttf",
+  "Noto Nastaliq Urdu": "NotoNastaliqUrdu-Regular.ttf",
+  "Noto Naskh Arabic": "NotoNaskhArabic-Bold.ttf",
+  "Noto Sans Devanagari": "NotoSansDevanagari-Bold.ttf",
   Roboto: "Roboto-Bold.ttf",
   Sora: "Sora-Bold.ttf",
   "Space Grotesk": "SpaceGrotesk-Bold.ttf",
@@ -14935,6 +14938,24 @@ function textCardKey(t, font) {
 const EMOJI_FONTS = `"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"`;
 const RTL$1 = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const cache = /* @__PURE__ */ new Map();
+function nzdDesi(raw) {
+  const x = raw && typeof raw === "object" ? raw : {};
+  return {
+    enabled: x.enabled === true,
+    script: ["auto", "arabic", "devanagari", "latin"].includes(x.script) ? x.script : "auto",
+    rtl: x.rtl === true,
+    romanize: x.romanize === true
+  };
+}
+function nzdFont(script, language) {
+  if (script === "arabic") return "Noto Nastaliq Urdu";
+  if (script === "devanagari") return "Noto Sans Devanagari";
+  if (script === "latin") return void 0;
+  const lang = String(language || "").toLowerCase();
+  if (lang === "ur" || lang === "fa" || lang === "ar") return "Noto Naskh Arabic";
+  if (lang === "hi" || lang === "mr" || lang === "ne") return "Noto Sans Devanagari";
+  return void 0;
+}
 function textFontFor(captionStyle, captionFont) {
   const style = captionStyle === "none" ? DEFAULT_CAPTION_PRESET : captionStyle;
   return resolveCaptionPreset(style, { font: captionFont })?.cssStack ?? "sans-serif";
@@ -18741,12 +18762,16 @@ function StackPreview({ poster, stack, noCam }) {
   if (plan.camBelow) parts.reverse();
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "absolute inset-0 flex flex-col", children: parts });
 }
-function PhonePreview({ poster, loading, aspect, layout, crop, stack, noCam, captionStyle, captionColor, captionTextColor, captionFont, captionSize, captionPos, topText, hook, onCaptionPos, onTopPos, texts, onTextPos, selectedTextId, onSelectText, logo, onLogo, words: words2, videoUrl, editPreset, note, height = 420 }) {
+function PhonePreview({ poster, loading, aspect, layout, crop, stack, noCam, captionStyle, captionColor, captionTextColor, captionFont, captionSize, captionPos, topText, hook, onCaptionPos, onTopPos, texts, onTextPos, selectedTextId, onSelectText, logo, onLogo, words: words2, videoUrl, editPreset, desiMode, language, note, height = 420 }) {
   const placedLogo = resolveLogo(logo);
   const cards = useTextCards(texts, textFontFor(captionStyle, captionFont));
   const ratio = RATIO[aspect];
   const portrait = ratio.h > ratio.w;
   const ep = reactExports.useMemo(() => nzlNorm(editPreset), [editPreset]);
+  const dz = reactExports.useMemo(() => nzdDesi(desiMode), [desiMode]);
+  const nzdArabic = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const desiDir = dz.enabled && dz.rtl && nzdArabic.test((words2 || []).map((w) => w.text || w).join(" ")) ? "rtl" : void 0;
+  const desiFont = dz.enabled ? nzdFont(dz.script, language) : void 0;
   const mediaTransform = [
     ep.rotate.enabled && ep.rotate.degrees ? `rotate(${ep.rotate.degrees}deg)` : "",
     ep.mirror.enabled && ep.mirror.h ? "scaleX(-1)" : "",
@@ -18851,6 +18876,8 @@ function PhonePreview({ poster, loading, aspect, layout, crop, stack, noCam, cap
         {
           className: "absolute flex justify-center text-center",
           style: {
+            direction: desiDir,
+            unicodeBidi: desiDir ? "plaintext" : void 0,
             // Pinned by its bottom-centre, which is the point the burned-in captions use too,
             // so dragging here lands in the same place in the finished clip.
             left: `${capAt.x * 100}%`,
@@ -18869,8 +18896,10 @@ function PhonePreview({ poster, loading, aspect, layout, crop, stack, noCam, cap
             {
               className: "flex flex-wrap items-center justify-center leading-tight",
               style: {
+                direction: desiDir,
+                unicodeBidi: desiDir ? "plaintext" : void 0,
                 animation: preset.motion.enter !== "none" && (indexInLine === 0 || preset.reveal === "word") ? `cap-${preset.motion.enter} ${preset.motion.enterMs ?? 220}ms ease-out both` : void 0,
-                fontFamily: preset.cssStack,
+                fontFamily: desiFont ? `"${desiFont}", ${preset.cssStack}` : preset.cssStack,
                 fontWeight: preset.bold ? 800 : 400,
                 fontStyle: preset.italic ? "italic" : void 0,
                 letterSpacing: preset.tracking ? `${preset.tracking * 100}cqw` : void 0,
@@ -19954,6 +19983,8 @@ function CreateWizard() {
           layout: opts.layout,
           crop: opts.crop,
           editPreset: opts.editPreset,
+          desiMode: opts.desiMode,
+          language: draft.transcript?.language,
           noCam: opts.facecam === "none",
           captionStyle: opts.captionStyle,
           captionColor: opts.captionColor,
@@ -20617,6 +20648,13 @@ function StepDetails() {
   const funny = opts.mode === "funny";
   const gaming = opts.mode === "gaming";
   const sourceDuration = draft.poster?.duration ?? 0;
+  const desi = { enabled: false, script: "auto", rtl: false, romanize: false, ...opts.desiMode };
+  const desiScripts = [["auto", "Auto"], ["arabic", "Arabic (Urdu)"], ["devanagari", "Devanagari (Hindi)"], ["latin", "Latin (Roman)"]];
+  const patchDesi = (patch) => setDraftOpts({ desiMode: { ...desi, ...patch } });
+  const desiStatus = !desi.enabled || desi.script === "auto" && !desi.rtl && !desi.romanize ? "Nothing changed" : [
+    desi.script === "arabic" ? "Urdu script" : desi.script === "devanagari" ? "Devanagari script" : desi.script === "latin" ? "Latin script" : "Original script",
+    desi.rtl ? "RTL" : "", desi.romanize ? "Romanized" : ""
+  ].filter(Boolean).join(" · ");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       StepHead,
@@ -20733,6 +20771,82 @@ function StepDetails() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("select", { className: "field", value: opts.language, onChange: (e) => setDraftOpts({ language: e.target.value }), children: LANGUAGES.map((l) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: l.id, children: l.label }, l.id)) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ModelForLanguage, { language: opts.language })
       ] }),
+      /* ── DESI MODE (nzd) ─────────────────────────────────────────────── */
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", {
+        className: "col-span-2 nzd-card" + (desi.enabled ? " nzd-card--on" : ""),
+        "aria-labelledby": "nzd-title",
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzd-head", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-head__mark", "aria-hidden": "true" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzd-head__text", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "nzd-title", className: "nzd-head__title", children: "Desi mode" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "nzd-desc", className: "nzd-head__sub", children: "Urdu, Hindi aur Hinglish ke liye — apni lipi aur font khud chuno." })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+              type: "button", role: "switch", "aria-checked": desi.enabled,
+              "aria-labelledby": "nzd-title", "aria-describedby": "nzd-desc",
+              className: "nzd-switch nzd-switch--master",
+              onClick: () => patchDesi({ enabled: !desi.enabled }),
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__track", "aria-hidden": "true" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__label", children: desi.enabled ? "On" : "Off" })
+              ]
+            })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzd-body", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: "nzd-script-label", className: "nzd-label", children: "Caption script" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzd-seg", role: "group", "aria-labelledby": "nzd-script-label", children:
+              desiScripts.map(([id, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+                type: "button", key: id, "data-script": id,
+                className: "nzd-seg__btn" + (desi.script === id ? " nzd-seg__btn--on" : ""),
+                "aria-pressed": desi.script === id,
+                "title": id === "auto" ? "Keep the transcript as it is" : "Force this script in captions and SRT",
+                disabled: !desi.enabled,
+                onClick: () => patchDesi({ script: id }),
+                children: label
+              }, id))
+            }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "nzd-seg-note", children: "Auto keeps whatever the transcript produced — no script is forced." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzd-toggles", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+                type: "button", role: "switch", "aria-checked": desi.rtl,
+                "aria-label": "Right-to-left captions", "aria-describedby": "nzd-rtl-note",
+                className: "nzd-switch", disabled: !desi.enabled,
+                onClick: () => patchDesi({ rtl: !desi.rtl }),
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__track", "aria-hidden": "true" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "nzd-switch__text", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__title", children: "Right-to-left captions" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: "nzd-rtl-note", className: "nzd-switch__note", children: "Use when the captions are Urdu or Arabic." })
+                  ] })
+                ]
+              }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+                type: "button", role: "switch", "aria-checked": desi.romanize,
+                "aria-label": "Roman Urdu / Hinglish captions", "aria-describedby": "nzd-roman-note",
+                className: "nzd-switch nzd-switch--roman", disabled: !desi.enabled,
+                onClick: () => patchDesi({ romanize: !desi.romanize }),
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__track", "aria-hidden": "true" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "nzd-switch__text", children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-switch__title", children: "Roman Urdu / Hinglish captions" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: "nzd-roman-note", className: "nzd-switch__note", children: "On: Devanagari becomes Latin, for a Roman-Urdu audience. Off: the original script stays." })
+                  ] })
+                ]
+              })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: "nzd-font-hint", className: "nzd-hint", children: "Bundled fonts are picked automatically — Noto Nastaliq Urdu for Urdu, Noto Naskh Arabic for Arabic, Noto Sans Devanagari for Hindi. Nothing to install." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+              className: "nzd-status" + (desi.enabled && desiStatus !== "Nothing changed" ? " nzd-status--active" : ""),
+              role: "status", "aria-live": "polite",
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzd-status__dot", "aria-hidden": "true" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: desiStatus })
+              ]
+            })
+          ] })
+        ]
+      }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "col-span-2 flex items-center gap-3 rounded-xl px-4 py-3 cursor-pointer", style: { background: "var(--color-bg-2)", border: "1px solid var(--color-line)" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: opts.tightenSilences, onChange: (e) => setDraftOpts({ tightenSilences: e.target.checked }), className: "h-4 w-4" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -22567,6 +22681,8 @@ function ClipsTab({ project }) {
           layout: current.layout,
           crop: current.crop,
           editPreset: current.editPreset,
+          desiMode: current.desiMode ?? project.options.desiMode,
+          language: project.transcript?.language,
           stack: current.stack,
           captionStyle: current.captionStyle,
           captionColor: current.captionColor,
@@ -22587,7 +22703,11 @@ function ClipsTab({ project }) {
           onTextPos: (id, pos) => setClipDraft(project.id, clip.highlightId, { texts: current.texts?.map((t) => t.id === id ? { ...t, pos } : t) }),
           logo: current.logo,
           onLogo: current.logo ? (patch) => setClipDraft(project.id, clip.highlightId, { logo: { ...current.logo, ...patch } }) : void 0,
-          words: words2?.map(hinglishWord),
+          words: words2?.map((w) => {
+            const d = nzdDesi(current.desiMode ?? project.options.desiMode);
+            const roman = d.enabled && (d.romanize || d.script === "latin");
+            return roman ? hinglishWord(w) : w;
+          }),
           videoUrl: watching ? videoUrl : null,
           note: progress ? progress.message : dirty ? "New look preview · drag words to move them" : watching ? `${clip.width}×${clip.height} · rendered clip` : "Drag the title, captions or your text to move them"
         }
