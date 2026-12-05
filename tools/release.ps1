@@ -145,7 +145,7 @@ Write-Host '[3/8] app.asar rebuilt'
 # --- 4. clean stage --------------------------------------------------------
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
-robocopy $root $stage /E /XD (Join-Path $root '.git') (Join-Path $root 'node_modules') '*backup*' /XF '*.bak' '*.orig' /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $root $stage /E /XD (Join-Path $root '.git') (Join-Path $root 'node_modules') '*backup*' 'New folder' /XF '*.bak' '*.orig' /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -gt 7) { throw "robocopy failed with $LASTEXITCODE" }
 Get-ChildItem $stage -Recurse -Directory -Force | Where-Object { $_.Name -like '*.bak' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $stage 'SNU-Clipper.exe'))) { throw 'SNU-Clipper.exe missing from stage' }
