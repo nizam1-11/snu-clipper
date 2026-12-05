@@ -50,3 +50,6 @@ Thumbs.db
 # NOTE: resources/app.asar, resources/fonts, resources/ui-fonts,
 # resources/memes/library.json, resources/models, resources/bgutil,
 # out/, tools/*.mjs, package.json and README.md ARE committed.
+
+# --- User media (never commit) ---
+New folder/
