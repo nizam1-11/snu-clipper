@@ -3767,6 +3767,38 @@ function registerIpc() {
     await updateSettings({ outputDir: res.filePaths[0] });
     return res.filePaths[0];
   });
+  async function scanMediaDir(dir, exts) {
+    if (!dir) return [];
+    try {
+      const rows = await node_fs.promises.readdir(dir, { withFileTypes: true });
+      return rows.filter((r) => r.isFile() && exts.includes(path.extname(r.name).toLowerCase().slice(1))).map((r) => {
+        const tags = String(r.name).replace(/\.[^.]+$/, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1 && x.length < 24);
+        return { name: r.name, path: path.join(dir, r.name), tags };
+      });
+    } catch { return []; }
+  }
+  async function scanMediaLibrary() {
+    const s = await getSettings();
+    const lib = s.mediaLibrary || {};
+    const index = {
+      scannedAt: Date.now(),
+      broll: await scanMediaDir(lib.brollDir, ["mp4", "mov", "mkv", "webm", "m4v", "avi"]),
+      music: await scanMediaDir(lib.musicDir, ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma"])
+    };
+    await updateSettings({ mediaLibrary: Object.assign({}, lib, { index }) });
+    return index;
+  }
+  const pickMediaDir = async (e, key) => {
+    const win = electron.BrowserWindow.fromWebContents(e.sender);
+    const cur = (await getSettings()).mediaLibrary || {};
+    const res = await electron.dialog.showOpenDialog(win, { title: key === "brollDir" ? "Choose your B-roll folder" : "Choose your music folder", properties: ["openDirectory", "createDirectory"], ...cur[key] ? { defaultPath: cur[key] } : {} });
+    if (res.canceled || !res.filePaths[0]) return null;
+    await updateSettings({ mediaLibrary: Object.assign({}, cur, { [key]: res.filePaths[0] }) });
+    return { path: res.filePaths[0], index: await scanMediaLibrary() };
+  };
+  electron.ipcMain.handle("settings:pickBrollDir", async (e) => pickMediaDir(e, "brollDir"));
+  electron.ipcMain.handle("settings:pickMusicDir", async (e) => pickMediaDir(e, "musicDir"));
+  electron.ipcMain.handle("media:scan", async () => scanMediaLibrary());
   electron.ipcMain.handle("settings:pickModelsDir", async (e) => {
     const win = electron.BrowserWindow.fromWebContents(e.sender);
     const res = await electron.dialog.showOpenDialog(win, {
@@ -3912,6 +3944,31 @@ function registerIpc() {
     });
     mergeQueue = next.catch(() => void 0);
     return next;
+  });
+  electron.ipcMain.handle("projects:exportFormats", async (e, projectId) => {
+    const settings = await getSettings();
+    const p = await findProject(settings.outputDir, String(projectId));
+    if (!p) throw new Error("Project not found.");
+    const clips = (p.clips || []).filter((c) => c.filePath && node_fs.existsSync(c.filePath));
+    if (!clips.length) throw new Error("This project has no rendered clips yet.");
+    const win = electron.BrowserWindow.fromWebContents(e.sender);
+    const res = await electron.dialog.showSaveDialog(win, { title: "Export all clip formats", defaultPath: path.join(electron.app.getPath("documents"), slugify(p.name || "clips") + "-all-formats.zip"), filters: [{ name: "ZIP archive", extensions: ["zip"] }] });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    const bins = resolveBinaries();
+    const zip = new AdmZip();
+    const aspects = [["9:16", 1080, 1920], ["1:1", 1080, 1080], ["16:9", 1920, 1080]];
+    for (const c of clips) {
+      const base = "clip-" + String((c.index ?? 0) + 1).padStart(2, "0");
+      if (c.srtPath && node_fs.existsSync(c.srtPath)) zip.addLocalFile(c.srtPath, "", base + ".srt");
+      for (const [aspect, W, H] of aspects) {
+        const out = path.join(os.tmpdir(), "snu-format-" + Date.now() + "-" + base + "-" + aspect.replace(":", "x") + ".mp4");
+        const args = ["-y", "-hide_banner", "-loglevel", "error", "-i", c.filePath, "-vf", "scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H + ",setsar=1", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out];
+        const r = await new Promise((resolve) => node_child_process.execFile(bins.ffmpeg, args, { timeout: 9e5, windowsHide: true }, (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stderr: String(stderr || "") })));
+        if (r.code === 0 && node_fs.existsSync(out)) { zip.addLocalFile(out, "", base + "-" + aspect.replace(":", "x") + ".mp4"); node_fs.rmSync(out, { force: true }); }
+      }
+    }
+    zip.writeZip(res.filePath);
+    return { ok: true, path: res.filePath, clips: clips.length };
   });
   electron.ipcMain.handle("projects:exportZip", async (_e, id) => exportProjectBackup(id));
   electron.ipcMain.handle("projects:importZip", async () => importProjectBackup());

@@ -100,7 +100,10 @@ const api = {
     saveCover: (dataUrl, name) => electron.ipcRenderer.invoke("files:saveCover", dataUrl, name),
     pickLogo: () => electron.ipcRenderer.invoke("files:pickLogo"),
     pickMusic: () => electron.ipcRenderer.invoke("files:pickMusic"),
-    pickScreenshot: () => electron.ipcRenderer.invoke("files:pickScreenshot")
+    pickScreenshot: () => electron.ipcRenderer.invoke("files:pickScreenshot"),
+    pickBrollDir: () => electron.ipcRenderer.invoke("settings:pickBrollDir"),
+    pickMusicDir: () => electron.ipcRenderer.invoke("settings:pickMusicDir"),
+    mediaScan: () => electron.ipcRenderer.invoke("media:scan")
   },
   jobs: {
     start: (opts) => electron.ipcRenderer.invoke("jobs:start", opts),
@@ -122,6 +125,7 @@ const api = {
     deleteClip: (id, highlightId) => electron.ipcRenderer.invoke("projects:deleteClip", id, highlightId),
     releaseSource: (id) => electron.ipcRenderer.invoke("projects:releaseSource", id),
     exportZip: (id) => electron.ipcRenderer.invoke("projects:exportZip", id),
+    exportFormats: (id) => electron.ipcRenderer.invoke("projects:exportFormats", id),
     importZip: () => electron.ipcRenderer.invoke("projects:importZip")
   },
   folders: {

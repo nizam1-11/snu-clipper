@@ -15974,6 +15974,8 @@ const useStore = create((set, get) => ({
       layout: project?.options.layout ?? "fit-blur",
       captionStyle: project?.options.captionStyle ?? "pop",
       tightenSilences: project?.options.tightenSilences ?? true,
+    ...project?.options.removeFillers ? { removeFillers: true } : {},
+    ...project?.options.fillerWords?.length ? { fillerWords: project.options.fillerWords } : {},
       ...project?.options.crop ? { crop: project.options.crop } : {},
       ...project?.options.resolution && project.options.resolution !== "auto" ? { resolution: project.options.resolution } : {}
     };
@@ -20640,6 +20642,32 @@ function LookEffects({ value, onChange, duration = 0, compact = false }) {
   ] });
 }
 
+function HookTemplatePicker() {
+  const { draft, setDraftOpts } = useStoreKeys("draft", "setDraftOpts");
+  const opts = draft.opts;
+  const templates = [
+    ["none", "Original"], ["punch", "Punch"], ["neon", "Neon"],
+    ["marker", "Marker"], ["box", "Box"], ["clean", "Clean"]
+  ];
+  const active = opts.hookTemplate || "none";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "card p-5 nzh-card", "data-testid": "hook-templates", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzh-mark", "aria-hidden": "true" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "font-medium", children: "Hook style" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "pill ml-auto", style: { background: "var(--color-bg-3)", color: "var(--color-muted)" }, children: active === "none" ? "Default" : active })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs mt-1", style: { color: "var(--color-muted)" }, children: "A start look for the first line of every clip — colour, size and a small motion. Your own edits still win." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "nzh-grid", role: "group", "aria-label": "Hook style", children: templates.map(([id, label]) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+      type: "button",
+      key: id,
+      className: "nzh-btn" + (active === id ? " nzh-btn--on" : ""),
+      "aria-pressed": active === id,
+      onClick: () => setDraftOpts({ hookTemplate: id === "none" ? void 0 : id }),
+      children: label
+    }, id)) })
+  ] });
+}
+
 function StepDetails() {
   const { draft, setDraft, setDraftOpts, settings } = useStoreKeys("draft", "setDraft", "setDraftOpts", "settings");
   const opts = draft.opts;
@@ -20853,6 +20881,43 @@ function StepDetails() {
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-sm font-medium", children: "Remove long pauses" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-xs", style: { color: "var(--color-muted)" }, children: "Jump-cuts silences over 0.75 s. Change it per clip later." })
         ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "col-span-2 nzf-toggle" + (opts.removeFillers ? " nzf-toggle--on" : ""), children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: Boolean(opts.removeFillers), onChange: (e) => setDraftOpts({ removeFillers: e.target.checked }), className: "h-4 w-4 nzf-toggle__box", "aria-describedby": "nzf-fillers-note" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "nzf-toggle__text", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzf-toggle__title", children: "Remove filler words" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: "nzf-fillers-note", className: "nzf-toggle__note", children: "Cuts “um, uh, like, basically, you know…” from both the audio and the captions. Nothing changes until you switch it on." })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzf-toggle__mark", "aria-hidden": "true" })
+      ] }),
+      opts.removeFillers && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "col-span-2 nzf-words", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Words to remove" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzf-words__body", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "nzf-words__hint", children: "We already look for these. Add your own below — added words are cut from the audio and the captions too." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "nzf-chips", children: [
+            ["um", "uh", "like", "basically", "you know"].map((word) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzf-chip", children: word }, word)),
+            (opts.fillerWords ?? []).map((word) => /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "nzf-chip nzf-chip--custom", children: [
+              word,
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "nzf-chip__x", "aria-label": `Stop removing ${word}`, onClick: () => setDraftOpts({ fillerWords: (opts.fillerWords ?? []).filter((w) => w !== word) }), children: "×" })
+            ] }, word))
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("form", {
+            className: "nzf-add",
+            onSubmit: (e) => {
+              e.preventDefault();
+              const field = e.currentTarget.querySelector("input");
+              const word = (field?.value ?? "").trim().toLowerCase();
+              if (word && !["um", "uh", "like", "basically", "you know"].includes(word) && !(opts.fillerWords ?? []).includes(word)) {
+                setDraftOpts({ fillerWords: [...(opts.fillerWords ?? []), word] });
+                field.value = "";
+              }
+            },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { name: "nzf-word", className: "field nzf-add__input", placeholder: "Add a word or phrase", "aria-label": "Add a filler word to remove" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", className: "btn btn-ghost nzf-add__btn", children: "Add" })
+            ]
+          })
+        ] })
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(MoreOptions, { open: Boolean(settings?.clipsDir || opts.rangeStart !== void 0 || opts.rangeEnd !== void 0 || opts.resolution && opts.resolution !== "auto"), children: [
@@ -20893,7 +20958,8 @@ function StepDetails() {
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SetupNotes, {}),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(LookEffects, { value: opts.editPreset ?? DEFAULT_EDIT_PRESET, onChange: (editPreset) => setDraftOpts({ editPreset }), duration: sourceDuration })
+    /* @__PURE__ */ jsxRuntimeExports.jsx(LookEffects, { value: opts.editPreset ?? DEFAULT_EDIT_PRESET, onChange: (editPreset) => setDraftOpts({ editPreset }), duration: sourceDuration }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HookTemplatePicker, {})
   ] });
 }
 function MoreOptions({ open: startOpen, children }) {
@@ -22634,6 +22700,8 @@ function ClipsTab({ project }) {
     layout: project.options.layout,
     captionStyle: project.options.captionStyle,
     tightenSilences: project.options.tightenSilences,
+    removeFillers: Boolean(project.options.removeFillers),
+    ...project.options.fillerWords?.length ? { fillerWords: project.options.fillerWords } : {},
     ...project.options.editPreset ? { editPreset: project.options.editPreset } : {},
     captionColor: project.options.captionColor,
     captionTextColor: project.options.captionTextColor,
@@ -22822,6 +22890,13 @@ function ClipsTab({ project }) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-3 flex items-center gap-3 rounded-xl px-3 py-2.5 cursor-pointer", style: { background: "var(--color-bg-3)", border: "1px solid var(--color-line)" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", className: "h-4 w-4", checked: current.tightenSilences, onChange: (e) => setClipDraft(project.id, clip.highlightId, { tightenSilences: e.target.checked }) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[13px]", children: "Remove long pauses (jump cuts)" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-2 nzf-toggle nzf-toggle--compact" + (current.removeFillers ? " nzf-toggle--on" : ""), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", className: "h-4 w-4 nzf-toggle__box", checked: Boolean(current.removeFillers), "aria-describedby": "nzf-clip-fillers-note", onChange: (e) => setClipDraft(project.id, clip.highlightId, { removeFillers: e.target.checked }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "nzf-toggle__text", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "nzf-toggle__title", children: "Remove filler words" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: "nzf-clip-fillers-note", className: "nzf-toggle__note", children: "Cuts “um, uh, like…” from this clip's audio and captions." })
+            ] })
           ] }),
           Boolean(highlight?.memes?.length) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-2 flex items-center gap-3 rounded-xl px-3 py-2.5 cursor-pointer", style: { background: "var(--color-bg-3)", border: "1px solid var(--color-line)" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", className: "h-4 w-4", checked: current.memes !== false, onChange: (e) => setClipDraft(project.id, clip.highlightId, { memes: e.target.checked }) }),
@@ -27508,3 +27583,378 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     boot();
   } catch (_) { /* Cover UI must never break app boot. */ }
 })();
+
+/* ==========================================================================
+   SNU CLIPPER — MEDIA LIBRARY (nzm) · local B-roll + auto music.
+   Pure ES2020+, no imports. Guard: window.__nzmMediaBooted.
+   ========================================================================== */
+(function () {
+  "use strict";
+  try {
+    if (window.__nzmMediaBooted) return;
+    window.__nzmMediaBooted = true;
+
+    var HEX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 7.5 16.5 10v4L12 16.5 7.5 14v-4z" fill="currentColor" opacity=".28"/></svg>';
+    var ICON = {
+      folder: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      refresh: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 4v7h-7"/></svg>',
+      check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
+      alert: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5m0 3h.01"/><path d="M10.3 4.3 2.8 17.2A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.8L13.7 4.3a2 2 0 0 0-3.4 0Z"/></svg>'
+    };
+    var EMPTY = { enabled: { broll: false, music: false }, intensity: 0.5, brollDir: null, musicDir: null, index: null };
+    var panel = null, trigger = null, ui = {}, syncing = false, previousFocus = null;
+    var state = { lib: null, busy: "", status: "", tone: "" };
+
+    function bridge() { try { return window.clipie || null; } catch (_) { return null; } }
+    function settingsApi() { var b = bridge(); return b && b.settings ? b.settings : null; }
+    function mediaApi() { var b = bridge(); return b && b.media ? b.media : null; }
+    function ready() { return !!(settingsApi() && settingsApi().update && (bridge().files?.pickBrollDir || mediaApi())); }
+    function micro(fn) { try { queueMicrotask(fn); } catch (_) { Promise.resolve().then(fn); } }
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+    function cleanError(e) { var m = e && e.message ? String(e.message) : String(e || ""); return m.replace(/^Error:\s*/i, "").slice(0, 180); }
+    function basename(p) { var m = String(p || "").match(/[^\\/]+$/); return m ? m[0] : String(p || ""); }
+    function setStatus(t, tone) { state.status = t || ""; state.tone = tone || ""; if (!ui.status) return; ui.status.textContent = state.status; if (tone) ui.status.setAttribute("data-tone", tone); else ui.status.removeAttribute("data-tone"); }
+    function toast(msg, tone) { try { var f = window.nizamToast || window.snuToast; if (typeof f === "function") { f(msg, tone || "info"); return; } } catch (_) {} setStatus(msg, tone); }
+    function lib() { return state.lib || EMPTY; }
+    function idx() { return lib().index || {}; }
+
+    function markup() {
+      return '' +
+        '<div class="nzm-card">' +
+          '<div class="nzm-head">' +
+            '<span class="nzm-head__brand">' + HEX + '</span>' +
+            '<span class="nzm-head__text">' +
+              '<span class="nzm-head__title">Media library</span>' +
+              '<span class="nzm-head__sub">Your own B-roll and music — matched to each clip, offline</span>' +
+            '</span>' +
+            '<button type="button" class="nzm-close" data-act="close" aria-label="Close media library">&times;</button>' +
+          '</div>' +
+          '<div class="nzm-body">' +
+            '<div class="nzm-note">' + ICON.folder + '<span>Only files from folders you choose. Nothing is uploaded, nothing is bundled, nothing is downloaded.</span></div>' +
+            '<div class="nzm-row" data-row="broll">' +
+              '<div class="nzm-row__head"><span class="nzm-row__title">B-roll folder</span><span class="nzm-row__meta" id="nzm-broll-count">&mdash;</span></div>' +
+              '<div class="nzm-row__path" id="nzm-broll-path">Not chosen yet</div>' +
+              '<div class="nzm-row__acts"><button type="button" class="nzm-btn nzm-btn--ghost nzm-btn--sm" data-act="pick-broll">' + ICON.folder + ' Choose folder</button>' +
+              '<button type="button" class="nzm-switch" role="switch" data-act="toggle-broll" aria-checked="false" aria-label="Auto B-roll"><span class="nzm-switch__track" aria-hidden="true"></span>Auto B-roll</button></div>' +
+              '<p class="nzm-row__hint">Picks 0&ndash;3 clips from this folder whose file names match what is said, and lays them over the video.</p>' +
+            '</div>' +
+            '<div class="nzm-row" data-row="music">' +
+              '<div class="nzm-row__head"><span class="nzm-row__title">Music folder</span><span class="nzm-row__meta" id="nzm-music-count">&mdash;</span></div>' +
+              '<div class="nzm-row__path" id="nzm-music-path">Not chosen yet</div>' +
+              '<div class="nzm-row__acts"><button type="button" class="nzm-btn nzm-btn--ghost nzm-btn--sm" data-act="pick-music">' + ICON.folder + ' Choose folder</button>' +
+              '<button type="button" class="nzm-switch" role="switch" data-act="toggle-music" aria-checked="false" aria-label="Auto music"><span class="nzm-switch__track" aria-hidden="true"></span>Auto music</button></div>' +
+              '<p class="nzm-row__hint">Chooses one track by file-name keywords and mixes it quietly under the speech.</p>' +
+            '</div>' +
+            '<label class="nzm-label" for="nzm-intensity">How often B-roll appears <span id="nzm-intensity-val">50%</span></label>' +
+            '<input id="nzm-intensity" class="nzm-range" type="range" min="0" max="1" step="0.05" aria-label="B-roll intensity">' +
+            '<div class="nzm-list" id="nzm-list" role="list"></div>' +
+            '<div class="nzm-result" id="nzm-result" role="status" aria-live="polite" hidden></div>' +
+          '</div>' +
+          '<div class="nzm-foot">' +
+            '<span id="nzm-status" class="nzm-status" role="status" aria-live="polite">Choose a folder to begin.</span>' +
+            '<span class="nzm-actions">' +
+              '<button type="button" class="nzm-btn nzm-btn--ghost nzm-btn--sm" data-act="scan">' + ICON.refresh + ' Rescan</button>' +
+              '<button type="button" class="nzm-btn nzm-btn--primary nzm-btn--sm" data-act="save">' + ICON.check + ' Save settings</button>' +
+            '</span>' +
+            '<span class="nzm-tag">' + HEX + 'SNU Clipper</span>' +
+          '</div>' +
+        '</div>';
+    }
+
+    function render() {
+      if (!ui.status) return;
+      var l = lib(), i = idx();
+      var e = l.enabled || {};
+      try {
+        ui.brollPath.textContent = l.brollDir || "Not chosen yet";
+        ui.musicPath.textContent = l.musicDir || "Not chosen yet";
+        ui.brollCount.textContent = (i.broll || []).length + " files";
+        ui.musicCount.textContent = (i.music || []).length + " tracks";
+        ui.toggleBroll.setAttribute("aria-checked", String(e.broll === true));
+        ui.toggleMusic.setAttribute("aria-checked", String(e.music === true));
+        ui.intensity.value = String(Number.isFinite(l.intensity) ? l.intensity : 0.5);
+        ui.intensityVal.textContent = Math.round((Number.isFinite(l.intensity) ? l.intensity : 0.5) * 100) + "%";
+        ui.save.disabled = !!state.busy;
+        ui.scan.disabled = !!state.busy;
+      } catch (_) {}
+      var rows = [];
+      (i.broll || []).slice(0, 12).forEach(function (x) { rows.push('<span class="nzm-chip nzm-chip--video">' + esc(x.name) + '</span>'); });
+      (i.music || []).slice(0, 12).forEach(function (x) { rows.push('<span class="nzm-chip nzm-chip--audio">' + esc(x.name) + '</span>'); });
+      ui.list.innerHTML = rows.length ? rows.join("") : '<span class="nzm-empty">No files scanned yet.</span>';
+      setStatus(state.status, state.tone);
+      try { if (trigger) trigger.classList.toggle("nzm-trigger--busy", !!state.busy); } catch (_) {}
+    }
+    function result(ok, title, line) {
+      ui.result.className = "nzm-result nzm-result--" + (ok ? "ok" : "error");
+      ui.result.innerHTML = '<span class="nzm-result__mark">' + (ok ? ICON.check : ICON.alert) + '</span><div><strong>' + esc(title) + '</strong><span>' + esc(line) + '</span></div>';
+      ui.result.hidden = false;
+    }
+
+    async function load() {
+      var s = settingsApi();
+      if (!s) { state.lib = null; setStatus("Settings bridge unavailable.", "error"); render(); return; }
+      try { var full = await s.get(); state.lib = Object.assign({}, EMPTY, (full && full.mediaLibrary) || {}); }
+      catch (e) { setStatus(cleanError(e), "error"); }
+      render();
+    }
+    async function busy(fn, done) {
+      state.busy = "1"; render();
+      try { var r = await fn(); state.busy = ""; render(); if (done) done(r); }
+      catch (e) { state.busy = ""; result(false, "Could not finish", cleanError(e)); setStatus(cleanError(e), "error"); render(); }
+    }
+    function mergeIndex(r) {
+      if (r && r.index) state.lib = Object.assign({}, lib(), { index: r.index });
+      render();
+    }
+    function save() {
+      busy(function () {
+        var s = settingsApi();
+        return s.update({ mediaLibrary: lib() });
+      }, function () { result(true, "Saved", "Auto B-roll and auto music will be used on the next render."); setStatus("Media settings saved.", "success"); render(); });
+    }
+
+    function makeTrigger() {
+      var b = document.createElement("button");
+      b.type = "button"; b.id = "nzm-media-btn"; b.className = "nzm-trigger no-drag";
+      b.title = "Media library"; b.setAttribute("aria-label", "Open media library"); b.setAttribute("aria-expanded", "false");
+      b.innerHTML = HEX + '<span>Media</span>';
+      b.addEventListener("click", function (ev) { try { ev.stopPropagation(); } catch (_) {} setOpen(); });
+      return b;
+    }
+    function syncTrigger() {
+      if (!trigger || !trigger.isConnected) trigger = makeTrigger();
+      var host = null;
+      try { host = document.querySelector("header.drag, .drag"); } catch (_) {}
+      if (host && host.isConnected) {
+        trigger.classList.remove("nzm-trigger--floating");
+        var ref = null;
+        try { ref = host.querySelector("#nzy-cover-btn") || host.querySelector("#nzx-backup-btn") || host.querySelector("#nzb-batch-btn"); } catch (_) {}
+        var needs = trigger.parentNode !== host || (ref ? trigger.previousElementSibling !== ref : host.firstElementChild !== trigger);
+        if (needs) { try { host.insertBefore(trigger, ref ? ref.nextSibling : host.firstChild); } catch (_) { try { host.appendChild(trigger); } catch (_2) {} } }
+        return;
+      }
+      trigger.classList.add("nzm-trigger--floating");
+      if (trigger.parentNode !== document.body) { try { document.body.appendChild(trigger); } catch (_) {} }
+    }
+    function watchChrome() {
+      try {
+        var obs = new MutationObserver(function () { if (syncing) return; syncing = true; micro(function () { syncing = false; try { syncTrigger(); } catch (_) {} }); });
+        obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      } catch (_) {
+        var n = 0, t = setInterval(function () { try { syncTrigger(); } catch (_) {} if (++n > 20) clearInterval(t); }, 250);
+      }
+    }
+    function setOpen(force) {
+      if (!panel) return;
+      var open = typeof force === "boolean" ? force : panel.hidden;
+      if (open) { previousFocus = document.activeElement; load(); }
+      else { try { if (panel.contains(document.activeElement) && previousFocus && previousFocus.focus) previousFocus.focus({ preventScroll: true }); } catch (_) {} }
+      panel.hidden = !open;
+      try { trigger.setAttribute("aria-expanded", String(open)); } catch (_) {}
+      if (open) { try { ui.close.focus({ preventScroll: true }); } catch (_) {} }
+    }
+    function onClick(ev) {
+      if (ev.target === panel) { setOpen(false); return; }
+      var el = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
+      if (!el) return;
+      try { ev.stopPropagation(); } catch (_) {}
+      var a = el.getAttribute("data-act");
+      if (a === "close") setOpen(false);
+      else if (a === "pick-broll") { var f = bridge().files; if (!f || !f.pickBrollDir) return toast("Folder picker unavailable in this build", "error"); busy(function () { return f.pickBrollDir(); }, mergeIndex); }
+      else if (a === "pick-music") { var f2 = bridge().files; if (!f2 || !f2.pickMusicDir) return toast("Folder picker unavailable in this build", "error"); busy(function () { return f2.pickMusicDir(); }, mergeIndex); }
+      else if (a === "scan") { var m = mediaApi(); if (!m || !m.mediaScan) return toast("Rescan unavailable in this build", "error"); busy(function () { return m.mediaScan(); }, mergeIndex); }
+      else if (a === "save") save();
+      else if (a === "toggle-broll" || a === "toggle-music") {
+        var key = a === "toggle-broll" ? "broll" : "music";
+        var e = Object.assign({}, lib().enabled || {});
+        e[key] = !(e[key] === true);
+        state.lib = Object.assign({}, lib(), { enabled: e });
+        setStatus(key === "broll" ? (e.broll ? "Auto B-roll on." : "Auto B-roll off.") : (e.music ? "Auto music on." : "Auto music off."), e[key] ? "success" : "");
+        render();
+      }
+    }
+    function onKey(ev) {
+      var k = String(ev && ev.key || "");
+      if (k === "Escape" && panel && !panel.hidden) { try { ev.preventDefault(); } catch (_) {} setOpen(false); return; }
+      if (k !== "Tab" || !panel || panel.hidden) return;
+      var nodes = Array.prototype.slice.call(panel.querySelectorAll("button:not([disabled]), input:not([disabled])")).filter(function (x) { return x.getClientRects().length > 0; });
+      if (!nodes.length) return;
+      var first = nodes[0], last = nodes[nodes.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+    function boot() {
+      var body = document.body || document.documentElement;
+      if (!body) { document.addEventListener("DOMContentLoaded", boot, { once: true }); return; }
+      panel = document.createElement("div"); panel.id = "nzm-panel"; panel.className = "nzm-panel no-drag";
+      panel.hidden = true; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-labelledby", "nzm-title"); panel.innerHTML = markup();
+      try { panel.querySelector(".nzm-head__title").id = "nzm-title"; } catch (_) {}
+      body.appendChild(panel);
+      ui = {
+        close: panel.querySelector(".nzm-close"),
+        brollPath: panel.querySelector("#nzm-broll-path"), musicPath: panel.querySelector("#nzm-music-path"),
+        brollCount: panel.querySelector("#nzm-broll-count"), musicCount: panel.querySelector("#nzm-music-count"),
+        toggleBroll: panel.querySelector('[data-act="toggle-broll"]'), toggleMusic: panel.querySelector('[data-act="toggle-music"]'),
+        intensity: panel.querySelector("#nzm-intensity"), intensityVal: panel.querySelector("#nzm-intensity-val"),
+        list: panel.querySelector("#nzm-list"), result: panel.querySelector("#nzm-result"), status: panel.querySelector("#nzm-status"),
+        save: panel.querySelector('[data-act="save"]'), scan: panel.querySelector('[data-act="scan"]')
+      };
+      panel.addEventListener("click", onClick);
+      ui.intensity.addEventListener("input", function () {
+        var l = Object.assign({}, lib(), { intensity: Number(ui.intensity.value) || 0 });
+        state.lib = l; ui.intensityVal.textContent = Math.round(l.intensity * 100) + "%";
+      });
+      document.addEventListener("keydown", onKey, false);
+      trigger = makeTrigger(); syncTrigger(); watchChrome(); render();
+    }
+    boot();
+  } catch (_) { /* Media UI must never break app boot. */ }
+})();
+
+
+/* ==========================================================================
+   SNU CLIPPER — ALL FORMATS EXPORT (ngz) · 9:16 + 1:1 + 16:9 per clip.
+   ========================================================================== */
+(function () {
+  "use strict";
+  try {
+    if (window.__ngzFormatsBooted) return;
+    window.__ngzFormatsBooted = true;
+    var HEX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    var ICON = {
+      down: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></svg>',
+      check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7"/></svg>',
+      alert: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5m0 3h.01"/><path d="M10.3 4.3 2.8 17.2A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.8L13.7 4.3a2 2 0 0 0-3.4 0Z"/></svg>',
+      folder: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+    };
+    var panel = null, trigger = null, ui = {}, syncing = false, previousFocus = null;
+    var state = { projects: [], selected: "", busy: false, result: null, status: "Choose a project.", tone: "" };
+    function bridge() { try { return window.clipie || null; } catch (_) { return null; } }
+    function projectsApi() { var b = bridge(); return b && b.projects ? b.projects : null; }
+    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+    function clean(e) { var m = e && e.message ? String(e.message) : String(e || ""); return m.replace(/^Error:\s*/i, "").slice(0, 180); }
+    function setStatus(t, tone) { state.status = t || ""; state.tone = tone || ""; if (!ui.status) return; ui.status.textContent = state.status; if (tone) ui.status.setAttribute("data-tone", tone); else ui.status.removeAttribute("data-tone"); }
+    function toast(m, t) { try { var f = window.nizamToast || window.snuToast; if (typeof f === "function") { f(m, t || "info"); return; } } catch (_) {} setStatus(m, t); }
+    function markup() {
+      return '<div class="ngz-card">' +
+        '<div class="ngz-head"><span class="ngz-head__brand">' + HEX + '</span><span class="ngz-head__text"><span class="ngz-head__title">All formats</span><span class="ngz-head__sub">9:16 · 1:1 · 16:9 — one ZIP</span></span><button type="button" class="ngz-close" data-act="close" aria-label="Close">&times;</button></div>' +
+        '<div class="ngz-body">' +
+          '<div class="ngz-note">Every finished clip is exported in all three aspects as MP4, with its SRT. Nothing is re-analysed or re-cut.</div>' +
+          '<label class="ngz-label" for="ngz-project">Project</label>' +
+          '<select id="ngz-project" class="ngz-select" aria-label="Project"></select>' +
+          '<div class="ngz-presets"><span class="ngz-preset">9:16 · 1080×1920</span><span class="ngz-preset">1:1 · 1080×1080</span><span class="ngz-preset">16:9 · 1920×1080</span></div>' +
+          '<div id="ngz-result" class="ngz-result" role="status" aria-live="polite" hidden></div>' +
+        '</div>' +
+        '<div class="ngz-foot"><span id="ngz-status" class="ngz-status" role="status" aria-live="polite">Choose a project.</span><span class="ngz-actions">' +
+          '<button type="button" class="ngz-btn ngz-btn--ghost ngz-btn--sm" data-act="open" disabled>' + ICON.folder + 'Open folder</button>' +
+          '<button type="button" class="ngz-btn ngz-btn--primary ngz-btn--sm" id="ngz-run" data-act="run">' + ICON.down + 'Export ZIP</button>' +
+        '</span><span class="ngz-tag">' + HEX + 'SNU Clipper</span></div>' +
+      '</div>';
+    }
+    function render() {
+      if (!ui.status) return;
+      ui.select.innerHTML = state.projects.length ? state.projects.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name || "Untitled") + '</option>'; }).join("") : '<option value="">No projects yet</option>';
+      ui.select.value = state.selected;
+      ui.run.disabled = state.busy || !state.selected;
+      ui.run.innerHTML = ICON.down + (state.busy ? "Exporting…" : "Export ZIP");
+      ui.open.disabled = !(state.result && state.result.path);
+      if (state.result) {
+        ui.result.hidden = false;
+        ui.result.className = "ngz-result ngz-result--" + (state.result.ok ? "ok" : "error");
+        ui.result.innerHTML = '<span class="ngz-result__mark">' + (state.result.ok ? ICON.check : ICON.alert) + '</span><div><strong>' + esc(state.result.title) + '</strong><span>' + esc(state.result.line) + '</span></div>';
+      } else ui.result.hidden = true;
+      setStatus(state.status, state.tone);
+    }
+    async function load() {
+      var api = projectsApi();
+      if (!api || !api.list) { state.projects = []; setStatus("Project list unavailable.", "error"); render(); return; }
+      try { state.projects = await api.list(); if (!state.selected && state.projects[0]) state.selected = state.projects[0].id; render(); }
+      catch (e) { setStatus(clean(e), "error"); render(); }
+    }
+    async function run() {
+      if (state.busy || !state.selected) return;
+      var b = bridge();
+      if (!b.projects || !b.projects.exportFormats) { toast("Export unavailable in this build.", "error"); return; }
+      state.busy = true; state.result = null; setStatus("Rendering three aspects per clip… this can take a while.", ""); render();
+      try {
+        var r = await b.projects.exportFormats(state.selected);
+        state.busy = false;
+        if (r && r.canceled) { state.result = null; setStatus("Export cancelled.", ""); render(); return; }
+        state.result = { ok: true, title: "All formats ready", line: (r.clips || 0) + " clips × 3 aspects" };
+        setStatus("ZIP saved.", "success"); render(); toast("All formats exported.", "success");
+      } catch (e) {
+        state.busy = false; state.result = { ok: false, title: "Export failed", line: clean(e) };
+        setStatus(clean(e), "error"); render();
+      }
+    }
+    function makeTrigger() {
+      var b = document.createElement("button");
+      b.type = "button"; b.id = "ngz-formats-btn"; b.className = "ngz-trigger no-drag";
+      b.title = "Export all formats"; b.setAttribute("aria-label", "Export all formats"); b.setAttribute("aria-expanded", "false");
+      b.innerHTML = HEX + '<span>Formats</span>';
+      b.addEventListener("click", function (ev) { try { ev.stopPropagation(); } catch (_) {} setOpen(); });
+      return b;
+    }
+    function syncTrigger() {
+      if (!trigger || !trigger.isConnected) trigger = makeTrigger();
+      var host = null;
+      try { host = document.querySelector("header.drag, .drag"); } catch (_) {}
+      if (host && host.isConnected) {
+        trigger.classList.remove("ngz-trigger--floating");
+        var ref = null;
+        try { ref = host.querySelector("#nzm-media-btn") || host.querySelector("#nzy-cover-btn") || host.querySelector("#nzx-backup-btn"); } catch (_) {}
+        var needs = trigger.parentNode !== host || (ref ? trigger.previousElementSibling !== ref : host.firstElementChild !== trigger);
+        if (needs) { try { host.insertBefore(trigger, ref ? ref.nextSibling : host.firstChild); } catch (_) { try { host.appendChild(trigger); } catch (_2) {} } }
+        return;
+      }
+      trigger.classList.add("ngz-trigger--floating");
+      if (trigger.parentNode !== document.body) { try { document.body.appendChild(trigger); } catch (_) {} }
+    }
+    function watchChrome() {
+      try {
+        var obs = new MutationObserver(function () { if (syncing) return; syncing = true; try { queueMicrotask(function () { syncing = false; try { syncTrigger(); } catch (_) {} }); } catch (_) { syncing = false; } });
+        obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      } catch (_) { var n = 0, t = setInterval(function () { try { syncTrigger(); } catch (_) {} if (++n > 20) clearInterval(t); }, 250); }
+    }
+    function setOpen(force) {
+      if (!panel) return;
+      var open = typeof force === "boolean" ? force : panel.hidden;
+      if (open) { previousFocus = document.activeElement; load(); }
+      else { try { if (panel.contains(document.activeElement) && previousFocus && previousFocus.focus) previousFocus.focus({ preventScroll: true }); } catch (_) {} }
+      panel.hidden = !open;
+      try { trigger.setAttribute("aria-expanded", String(open)); } catch (_) {}
+      if (open) { try { ui.close.focus({ preventScroll: true }); } catch (_) {} }
+    }
+    function onClick(ev) {
+      if (ev.target === panel) { setOpen(false); return; }
+      var el = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
+      if (!el) return;
+      try { ev.stopPropagation(); } catch (_) {}
+      var a = el.getAttribute("data-act");
+      if (a === "close") setOpen(false);
+      else if (a === "run") run();
+      else if (a === "open") { var b = bridge(); if (b && b.files && b.files.showInFolder && state.result) b.files.showInFolder(state.result.path); }
+    }
+    function onKey(ev) {
+      var k = String(ev && ev.key || "");
+      if (k === "Escape" && panel && !panel.hidden) { try { ev.preventDefault(); } catch (_) {} setOpen(false); }
+    }
+    function boot() {
+      var body = document.body || document.documentElement;
+      if (!body) { document.addEventListener("DOMContentLoaded", boot, { once: true }); return; }
+      panel = document.createElement("div"); panel.id = "ngz-panel"; panel.className = "ngz-panel no-drag";
+      panel.hidden = true; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-labelledby", "ngz-title");
+      panel.innerHTML = markup();
+      try { panel.querySelector(".ngz-head__title").id = "ngz-title"; } catch (_) {}
+      body.appendChild(panel);
+      ui = { close: panel.querySelector(".ngz-close"), select: panel.querySelector("#ngz-project"), run: panel.querySelector("#ngz-run"), result: panel.querySelector("#ngz-result"), status: panel.querySelector("#ngz-status"), open: panel.querySelector('[data-act="open"]') };
+      panel.addEventListener("click", onClick);
+      ui.select.addEventListener("change", function () { state.selected = ui.select.value; render(); });
+      document.addEventListener("keydown", onKey, false);
+      trigger = makeTrigger(); syncTrigger(); watchChrome(); render();
+    }
+    boot();
+  } catch (_) { /* Formats UI must never break app boot. */ }
+})();
+

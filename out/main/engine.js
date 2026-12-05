@@ -10722,7 +10722,56 @@ const f3$1 = (n) => Math.max(0, n).toFixed(3);
 function shiftForInserts(t, inserts) {
   return t + inserts.filter((i) => i.at <= t).reduce((s, i) => s + i.len, 0);
 }
+const MEDIA_STOP = new Set(["the", "and", "for", "with", "this", "that", "from", "your", "are", "was", "you", "have", "clip", "video", "broll", "music", "track", "file", "mp4", "mov", "FINAL"]);
+function mediaBag(texts) {
+  const out = [];
+  for (const t of texts) for (const w of String(t || "").toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (w.length > 2 && !MEDIA_STOP.has(w)) out.push(w);
+  }
+  return new Set(out);
+}
+function matchMedia(library, bag, intensity, duration) {
+  const res = { broll: [], music: null };
+  if (!library || typeof library !== "object") return res;
+  const enabled = library.enabled || {};
+  const index = library.index || {};
+  const score = (item) => item.tags.reduce((n, t) => n + (bag.has(t) ? 1 : 0), 0);
+  if (enabled.broll === true) {
+    const n = Math.max(0, Math.min(3, Math.round((Number(intensity) || 0.5) * 3)));
+    res.broll = (index.broll || []).map((x) => Object.assign({}, x, { score: score(x) }))
+      .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, n)
+      .map((x, k, arr) => Object.assign({}, x, { at: duration * (k + 1) / (arr.length + 1), len: Math.min(3, duration / (arr.length + 1)) }));
+  }
+  if (enabled.music === true) {
+    const candidates = (index.music || []).map((x) => Object.assign({}, x, { score: score(x) })).sort((a, b) => b.score - a.score);
+    res.music = candidates[0] || null;
+  }
+  return res;
+}
+async function mixBroll(o) {
+  if (!o.matches.length) return;
+  const file = o.file, W = o.width, H = o.height, duration = o.duration;
+  const idx = o.matches.filter((m) => fs.existsSync(m.path)).slice(0, 3);
+  if (!idx.length) { o.log("No B-roll files were found on this computer; skipped."); return; }
+  const inputs = ["-i", file];
+  idx.forEach((m) => inputs.push("-stream_loop", "-1", "-i", m.path));
+  const f = ["[0:v]fps=30,format=yuv420p[base]"];
+  let cur = "base";
+  idx.forEach((m, k) => {
+    const next = "br" + k;
+    const a = Math.max(0, m.at).toFixed(3), b = Math.min(duration, m.at + m.len).toFixed(3);
+    f.push("[" + (k + 1) + ":v]scale=" + W + ":" + H + ":force_original_aspect_ratio=increase,crop=" + W + ":" + H + ",fps=30,format=yuv420p,trim=duration=" + b + ",setpts=PTS-STARTPTS[src" + k + "]");
+    f.push("[" + cur + "][src" + k + "]overlay=0:0:enable='between(t," + a + "," + b + ")[" + next + "]");
+    cur = next;
+  });
+  const tmp = file + ".broll.mp4";
+  const common = ["-y", "-hide_banner", "-nostdin"].concat(inputs, ["-filter_complex", f.join(";"), "-map", "[" + cur + "]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "copy", "-movflags", "+faststart", "-t", duration.toFixed(3), tmp]);
+  const res = await local.run(o.bins.ffmpeg, common, { signal: o.signal, stallMs: RENDER_STALL_MS, hardMs: 9e5, log: o.log });
+  if (res.code !== 0) { o.log("B-roll overlay failed: " + local.lastLines(res.stderr, 1) + ". Kept the clip without it."); try { await fs.promises.rm(tmp, { force: true }); } catch (_) {} return; }
+  await fs.promises.rename(tmp, file);
+}
 async function mixMemes(o) {
+
   const present = [];
   for (const m of o.memes) {
     const ok = await node_fs.promises.access(path.join(o.memesDir, hardware.memeFileName(m))).then(() => true, () => false);
@@ -11012,6 +11061,28 @@ function shortenHook(text) {
   if (out.length < text.trim().length) out = out.replace(/[,.;:!?]+$/, "") + "…";
   return out;
 }
+const HOOK_TEMPLATES = {
+  none: {},
+  punch: { look: "color", color: "#E5B94C", sizeScale: 1.18, motion: "pop", seconds: 2.4 },
+  neon: { look: "neon", color: "#F4D06A", sizeScale: 1.12, motion: "glow", seconds: 2.6 },
+  marker: { look: "marker", color: "#E5B94C", sizeScale: 1.1, motion: "slide", seconds: 2.5 },
+  box: { look: "box", sizeScale: 1, motion: "fade", seconds: 2.2 },
+  clean: { look: "light", sizeScale: 1, motion: "fade", seconds: 2.2 }
+};
+function hookMotionTags(motion) {
+  switch (motion) {
+    case "pop": return "\\fscx70\\fscy70\\t(0,260,\\fscx100\\fscy100)";
+    case "slide": return "\\fscx88\\fscy88\\t(0,320,\\fscx100\\fscy100)";
+    case "glow": return "\\blur6\\t(0,380,\\blur0)";
+    case "fade": return "\\fad(220,180)";
+    default: return "";
+  }
+}
+function applyHookTemplate(o, templateId) {
+  const tpl = HOOK_TEMPLATES[templateId] || HOOK_TEMPLATES.none;
+  if (!Object.keys(tpl).length) return o;
+  return Object.assign({}, tpl, o || {});
+}
 function resolveTopText(written, o, clipSeconds) {
   if (o?.off) return null;
   const own2 = typeof o?.text === "string";
@@ -11027,11 +11098,12 @@ function resolveTopText(written, o, clipSeconds) {
     sizeScale: typeof o?.sizeScale === "number" && Number.isFinite(o.sizeScale) ? clamp(o.sizeScale, TOP_TEXT_SIZE_RANGE.min, TOP_TEXT_SIZE_RANGE.max) : 1,
     pos: o?.pos && Number.isFinite(o.pos.x) && Number.isFinite(o.pos.y) ? { x: clamp(o.pos.x, 0, 1), y: clamp(o.pos.y, 0, 1) } : { ...TOP_TEXT_DEFAULT_POS },
     look: o?.look && TEXT_LOOK_COLOR[o.look] ? o.look : "box",
-    color: textColor({ look: o?.look && TEXT_LOOK_COLOR[o.look] ? o.look : "box", color: o?.color })
+    color: textColor({ look: o?.look && TEXT_LOOK_COLOR[o.look] ? o.look : "box", color: o?.color }),
+    motion: typeof o?.motion === "string" ? o.motion : "fade"
   };
 }
 function topTextTouched(o) {
-  return Boolean(o && (o.off || typeof o.text === "string" || o.sizeScale !== void 0 || o.pos || o.seconds !== void 0 || o.look || o.color));
+  return Boolean(o && (o.off || typeof o.text === "string" || o.sizeScale !== void 0 || o.pos || o.seconds !== void 0 || o.look || o.color || o.motion));
 }
 const LEAD = 0.08;
 function groupWords(words2, maxWords = 4, maxSeconds = 2.4) {
@@ -11385,8 +11457,9 @@ function buildAss(lines, styleId, playResX, playResY, top, overrides, desi) {
     const ty = Math.round(top.pos.y * playResY);
     const look = topLook(top.look, top.color, topFontSize, topPad);
     const at = `\\pos(${tx},${ty})\\fad(150,250)`;
-    if (look.under) events.push(`Dialogue: 19,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.under}}${rlo(esc(top.text))}`);
-    events.push(`Dialogue: 20,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${look.tags}}${rlo(esc(top.text))}`);
+    const motion = hookMotionTags(top.motion);
+    if (look.under) events.push(`Dialogue: 19,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${motion}${look.under}}${rlo(esc(top.text))}`);
+    events.push(`Dialogue: 20,${ts(0)},${ts(top.seconds)},${look.style},,0,0,0,,{${at}${motion}${look.tags}}${rlo(esc(top.text))}`);
   }
   const enterMs = Math.max(60, Math.round(preset.motion.enterMs ?? 220));
   const accentMs = Math.max(60, Math.round(preset.motion.accentMs ?? 150));
@@ -12578,8 +12651,16 @@ function targetSize(aspect, resolution) {
   if (aspect === "1:1") return { w: short, h: short };
   return { w: long, h: short };
 }
-function computeKeepIntervals(start, end, words2, tighten, maxGap = 1, padding = 0.25) {
-  if (!tighten) return [{ start, end }];
+const BASE_FILLER_WORDS = ["um", "uh", "erm", "hmm", "like", "basically", "you know", "sort of", "kind of", "anyway"];
+function fillerKeyOf(w) { return `${Math.round(w.start * 1e3)}|${Math.round(w.end * 1e3)}`; }
+function fillerWordSet(settings) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  if (s.removeFillers !== true) return null;
+  const extra = Array.isArray(s.fillerWords) ? s.fillerWords : [];
+  return new Set([...BASE_FILLER_WORDS, ...extra].map((x) => String(x || "").trim().toLowerCase()).filter(Boolean));
+}
+function computeKeepIntervals(start, end, words2, tighten, maxGap = 1, padding = 0.25, fillerSet = null) {
+  if (!tighten && !fillerSet) return [{ start, end }];
   const inRange = words2.filter((w) => w.end > start && w.start < end);
   if (inRange.length < 2) return [{ start, end }];
   const keep = [];
@@ -12589,6 +12670,13 @@ function computeKeepIntervals(start, end, words2, tighten, maxGap = 1, padding =
   for (let i = 1; i < inRange.length; i++) {
     const w = inRange[i];
     const gap = w.start - curEnd;
+    if (fillerSet && fillerSet.has(String(w.text || "").trim().toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ""))) {
+      const holeStart = Math.max(start, w.start - 0.03), holeEnd = Math.min(end, w.end + 0.03);
+      if (holeStart <= curStart) curStart = holeEnd;
+      else { keep.push({ start: curStart, end: Math.min(end, holeStart) }); curStart = holeEnd; }
+      curEnd = Math.max(curEnd, holeEnd);
+      continue;
+    }
     if (gap > maxGap) {
       keep.push({ start: curStart, end: Math.min(end, curEnd + padding) });
       curStart = Math.max(start, w.start - padding);
@@ -12871,7 +12959,8 @@ async function followShots(o, keep, cachePath) {
 }
 async function renderClip(o) {
   const { highlight: h, settings } = o;
-  const rough = computeKeepIntervals(h.start, h.end, o.words, settings.tightenSilences);
+  const fillerSet = fillerWordSet(settings);
+  const rough = computeKeepIntervals(h.start, h.end, o.words, settings.tightenSilences, 1, 0.25, fillerSet);
   const seekMs = seekPoint(rough);
   const keep = snapToFrames(rough, seekMs);
   const editedDuration = keep.reduce((a, k) => a + (k.end - k.start), 0);
@@ -12891,6 +12980,7 @@ async function renderClip(o) {
   const clipWords = [];
   for (const wd of o.words) {
     if (wd.end <= h.start || wd.start >= h.end) continue;
+    if (fillerSet && fillerSet.has(String(wd.text || "").trim().toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ""))) continue;
     const inKeep = keep.find((k) => wd.start < k.end && wd.end > k.start);
     if (!inKeep) continue;
     const s = remapTime(Math.max(wd.start, inKeep.start), keep) / speed;
@@ -12904,7 +12994,7 @@ async function renderClip(o) {
   const preset = local.findPreset(settings.captionStyle);
   const lines = groupWords(clipWords, preset?.maxWords ?? 4);
   const useCaptions = Boolean(preset) && lines.length > 0;
-  const top = resolveTopText(h.hook ?? "", settings.topText, outDuration) ?? void 0;
+  const top = resolveTopText(h.hook ?? "", applyHookTemplate(settings.topText, settings.hookTemplate), outDuration) ?? void 0;
   const useAss = useCaptions || Boolean(top);
   if (useAss) {
     const overrides = {
@@ -13026,7 +13116,13 @@ async function renderClip(o) {
       await node_fs.promises.writeFile(srtPath, buildSrt(groupWords(shifted, 4)), "utf8");
     }
   }
+  const mediaLib = settings.mediaLibrary || o.mediaLibrary;
+  const mediaMatch = mediaLib && (mediaLib.enabled?.broll || mediaLib.enabled?.music)
+    ? matchMedia(mediaLib, mediaBag([...clipWords.map((w) => w.text), h.title, h.hook]), mediaLib.intensity, outDuration)
+    : { broll: [], music: null };
+  if (mediaMatch.broll.length) await mixBroll({ bins: o.bins, file: outPath, matches: mediaMatch.broll, width: vf.w, height: vf.h, duration: outDuration, log: o.log, signal: o.signal });
   let musicNote;
+  if (mediaMatch.music && !settings.music) settings = { ...settings, music: { path: mediaMatch.music.path, name: mediaMatch.music.name, volume: 0.22, clipStart: 0, clipEnd: outDuration, songStart: 0 } };
   if (settings.music) {
     try {
       await node_fs.promises.access(settings.music.path);
@@ -13192,6 +13288,8 @@ function clipSettingsFrom(options) {
     layout: options.layout,
     captionStyle: options.captionStyle,
     tightenSilences: options.tightenSilences,
+    ...options.removeFillers ? { removeFillers: true } : {},
+    ...options.fillerWords?.length ? { fillerWords: options.fillerWords } : {},
     ...options.layout === "manual" && options.crop ? { crop: options.crop } : {},
     // Only carry the caption overrides the user actually set, so a project file stays readable.
     ...options.captionColor ? { captionColor: options.captionColor } : {},
@@ -13200,13 +13298,15 @@ function clipSettingsFrom(options) {
     ...options.captionSize && options.captionSize !== 1 ? { captionSize: options.captionSize } : {},
     ...options.captionPos ? { captionPos: options.captionPos } : {},
     ...options.topText && Object.keys(options.topText).length ? { topText: options.topText } : {},
+    ...options.hookTemplate ? { hookTemplate: options.hookTemplate } : {},
     ...options.texts?.length ? { texts: options.texts } : {},
     ...options.logo ? { logo: options.logo } : {},
     ...options.music ? { music: options.music } : {},
     ...options.resolution && options.resolution !== "auto" ? { resolution: options.resolution } : {},
     ...options.stack ? { stack: options.stack } : {},
     ...options.editPreset ? { editPreset: options.editPreset } : {},
-    ...options.desiMode ? { desiMode: options.desiMode } : {}
+    ...options.desiMode ? { desiMode: options.desiMode } : {},
+    ...options.mediaLibrary ? { mediaLibrary: options.mediaLibrary } : {}
   };
 }
 function resolveRange(options, duration2) {

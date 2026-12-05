@@ -2248,6 +2248,7 @@ const DEFAULT_JOB_DEFAULTS = {
   minClipSeconds: 15,
   maxClipSeconds: 60,
   tightenSilences: true,
+  removeFillers: false,
   language: "auto",
   desiMode: { enabled: false, script: "auto", rtl: false, romanize: false },
   audience: "software developers and tech creators",
