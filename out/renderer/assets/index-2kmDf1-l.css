@@ -5877,3 +5877,9 @@ body::after {
 @keyframes ngz-in { from { opacity:0; transform:translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
 @media (max-width:560px){ .ngz-panel { padding:12px; } .ngz-card { max-height:calc(100vh - 24px); } .ngz-head,.ngz-body,.ngz-foot { padding-left:14px; padding-right:14px; } }
 @media (prefers-reduced-motion:reduce){ .ngz-panel,.ngz-card { animation:none !important; } .ngz-trigger,.ngz-btn { transition:none !important; } }
+
+.nzm-apply { margin-top:16px; padding:12px; border:1px solid rgba(229,185,76,.24); border-radius:12px; background:linear-gradient(135deg,rgba(229,185,76,.05),transparent 60%),var(--color-bg-2,#101012); }
+.nzm-apply .nzm-label { margin:0 0 7px; }
+.nzm-apply .nzm-btn { margin-top:10px; width:100%; }
+.nzm-select { width:100%; height:34px; box-sizing:border-box; padding:0 11px; border:1px solid var(--color-line,#26262B); border-radius:9px; background:rgba(0,0,0,.28); color:var(--color-text,#F6F3EC); font:400 12px/1.3 var(--font-sans,inherit); }
+.nzm-select:focus-visible { outline:2px solid var(--color-brand,#E5B94C); outline-offset:2px; }

@@ -27603,7 +27603,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     };
     var EMPTY = { enabled: { broll: false, music: false }, intensity: 0.5, brollDir: null, musicDir: null, index: null };
     var panel = null, trigger = null, ui = {}, syncing = false, previousFocus = null;
-    var state = { lib: null, busy: "", status: "", tone: "" };
+    var state = { lib: null, busy: "", status: "", tone: "", projects: [], projectId: "", applying: "" };
 
     function bridge() { try { return window.clipie || null; } catch (_) { return null; } }
     function settingsApi() { var b = bridge(); return b && b.settings ? b.settings : null; }
@@ -27647,6 +27647,12 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             '</div>' +
             '<label class="nzm-label" for="nzm-intensity">How often B-roll appears <span id="nzm-intensity-val">50%</span></label>' +
             '<input id="nzm-intensity" class="nzm-range" type="range" min="0" max="1" step="0.05" aria-label="B-roll intensity">' +
+            '<div class="nzm-apply">' +
+              '<label class="nzm-label" for="nzm-project">Re-apply to a project</label>' +
+              '<select id="nzm-project" class="nzm-select" aria-label="Project to re-render"></select>' +
+              '<p class="nzm-row__hint">Re-renders every finished clip with the current media settings. Old clips do not change until you do this.</p>' +
+              '<button type="button" class="nzm-btn nzm-btn--primary nzm-btn--sm" id="nzm-apply" data-act="apply-all">' + ICON.check + ' Apply media to all clips</button>' +
+            '</div>' +
             '<div class="nzm-list" id="nzm-list" role="list"></div>' +
             '<div class="nzm-result" id="nzm-result" role="status" aria-live="polite" hidden></div>' +
           '</div>' +
@@ -27676,6 +27682,18 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         ui.intensityVal.textContent = Math.round((Number.isFinite(l.intensity) ? l.intensity : 0.5) * 100) + "%";
         ui.save.disabled = !!state.busy;
         ui.scan.disabled = !!state.busy;
+        if (ui.project) {
+          ui.project.innerHTML = state.projects.length
+            ? state.projects.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name || "Untitled project") + '</option>'; }).join("")
+            : '<option value="">No projects yet</option>';
+          ui.project.value = state.projectId;
+        }
+        if (ui.apply) {
+          var canApply = !!(state.projectId && (e.broll === true || e.music === true));
+          ui.apply.disabled = !!state.applying || !canApply;
+          ui.apply.innerHTML = ICON.check + (state.applying ? "Applying…" : "Apply media to all clips");
+          ui.apply.title = !state.projectId ? "Choose a project first" : (!canApply ? "Switch on Auto B-roll or Auto music first" : "Re-render all finished clips with these settings");
+        }
       } catch (_) {}
       var rows = [];
       (i.broll || []).slice(0, 12).forEach(function (x) { rows.push('<span class="nzm-chip nzm-chip--video">' + esc(x.name) + '</span>'); });
@@ -27695,6 +27713,14 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       if (!s) { state.lib = null; setStatus("Settings bridge unavailable.", "error"); render(); return; }
       try { var full = await s.get(); state.lib = Object.assign({}, EMPTY, (full && full.mediaLibrary) || {}); }
       catch (e) { setStatus(cleanError(e), "error"); }
+      var b0 = bridge();
+      var api = b0 && b0.projects ? b0.projects : null;
+      if (api && api.list) {
+        try {
+          state.projects = (await api.list()).filter(function (p) { return p && (p.clips || []).length > 0; });
+          if (!state.projectId && state.projects[0]) state.projectId = state.projects[0].id;
+        } catch (e2) { /* keep old list */ }
+      }
       render();
     }
     async function busy(fn, done) {
@@ -27711,6 +27737,35 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         var s = settingsApi();
         return s.update({ mediaLibrary: lib() });
       }, function () { result(true, "Saved", "Auto B-roll and auto music will be used on the next render."); setStatus("Media settings saved.", "success"); render(); });
+    }
+
+    async function applyAll() {
+      if (state.applying) return;
+      var b = bridge();
+      var l = lib();
+      var e = l.enabled || {};
+      if (!state.projectId) return toast("Choose a project first", "warn");
+      if (e.broll !== true && e.music !== true) return toast("Switch on Auto B-roll or Auto music first", "warn");
+      if (!b || !b.jobs || !b.jobs.renderClip) return toast("Clip re-render is unavailable in this build", "error");
+      var p = state.projects.find(function (x) { return x.id === state.projectId; });
+      var clips = p ? (p.clips || []).filter(function (c) { return c && c.highlightId; }) : [];
+      if (!clips.length) return toast("This project has no finished clips", "warn");
+      try { await settingsApi().update({ mediaLibrary: l }); } catch (err) { return toast(cleanError(err), "error"); }
+      state.applying = "1";
+      var done = 0, failed = 0;
+      for (var i = 0; i < clips.length; i++) {
+        var c = clips[i];
+        setStatus("Applying media to clip " + (i + 1) + " of " + clips.length + "…", "");
+        render();
+        var settings = Object.assign({}, c.settings || {}, { mediaLibrary: l });
+        try { await b.jobs.renderClip(state.projectId, c.highlightId, settings); done++; }
+        catch (err) { failed++; }
+      }
+      state.applying = "";
+      result(failed === 0, failed === 0 ? "Media applied" : "Some clips failed", done + " of " + clips.length + " clip" + (clips.length === 1 ? "" : "s") + " re-rendered" + (failed ? "; " + failed + " failed" : "") + ".");
+      setStatus(failed ? "Finished with " + failed + " failure(s)." : "All clips updated.", failed ? "error" : "success");
+      render();
+      toast(failed ? "Media applied with failures." : "Media applied to all clips.", failed ? "error" : "success");
     }
 
     function makeTrigger() {
@@ -27764,6 +27819,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       else if (a === "pick-music") { var f2 = bridge().files; if (!f2 || !f2.pickMusicDir) return toast("Folder picker unavailable in this build", "error"); busy(function () { return f2.pickMusicDir(); }, mergeIndex); }
       else if (a === "scan") { var m = mediaApi(); if (!m || !m.mediaScan) return toast("Rescan unavailable in this build", "error"); busy(function () { return m.mediaScan(); }, mergeIndex); }
       else if (a === "save") save();
+      else if (a === "apply-all") applyAll();
       else if (a === "toggle-broll" || a === "toggle-music") {
         var key = a === "toggle-broll" ? "broll" : "music";
         var e = Object.assign({}, lib().enabled || {});
@@ -27798,13 +27854,15 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         toggleBroll: panel.querySelector('[data-act="toggle-broll"]'), toggleMusic: panel.querySelector('[data-act="toggle-music"]'),
         intensity: panel.querySelector("#nzm-intensity"), intensityVal: panel.querySelector("#nzm-intensity-val"),
         list: panel.querySelector("#nzm-list"), result: panel.querySelector("#nzm-result"), status: panel.querySelector("#nzm-status"),
-        save: panel.querySelector('[data-act="save"]'), scan: panel.querySelector('[data-act="scan"]')
+        save: panel.querySelector('[data-act="save"]'), scan: panel.querySelector('[data-act="scan"]'),
+        project: panel.querySelector("#nzm-project"), apply: panel.querySelector("#nzm-apply")
       };
       panel.addEventListener("click", onClick);
       ui.intensity.addEventListener("input", function () {
         var l = Object.assign({}, lib(), { intensity: Number(ui.intensity.value) || 0 });
         state.lib = l; ui.intensityVal.textContent = Math.round(l.intensity * 100) + "%";
       });
+      ui.project.addEventListener("change", function () { state.projectId = ui.project.value || ""; render(); });
       document.addEventListener("keydown", onKey, false);
       trigger = makeTrigger(); syncTrigger(); watchChrome(); render();
     }
