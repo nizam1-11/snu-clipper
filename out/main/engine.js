@@ -12958,7 +12958,7 @@ async function followShots(o, keep, cachePath) {
   return shots.map((s, i) => ({ start: i === 0 ? 0 : onCut(remapTime(h.start + s.start, keep)), cx: s.cx, cy: s.cy }));
 }
 async function renderClip(o) {
-  const { highlight: h, settings } = o;
+  let { highlight: h, settings } = o;
   const fillerSet = fillerWordSet(settings);
   const rough = computeKeepIntervals(h.start, h.end, o.words, settings.tightenSilences, 1, 0.25, fillerSet);
   const seekMs = seekPoint(rough);
@@ -13736,6 +13736,30 @@ async function runPipeline(job, emit, signal, hooks = {}) {
       analysis = { ...analysis, highlights: inFocus };
     }
   }
+  if (job.options.forceStart != null && job.options.forceEnd != null && job.options.mode !== "reel") {
+    const fs2 = Math.max(0, Number(job.options.forceStart) || 0);
+    const fe2 = Number(job.options.forceEnd) || 0;
+    if (fe2 > fs2 + 1) {
+      const chosenWords = transcript.words.filter((w) => w.end > fs2 && w.start < fe2);
+      const chosenText = chosenWords.map((w) => w.text).join(" ");
+      const forced = {
+        id: "hforced",
+        start: round$4(fs2),
+        end: round$4(Math.min(fe2, transcript.duration || fe2)),
+        title: makeTitle(chosenText) || "The moment you chose",
+        hook: firstSentence(bestHookLine({ first: 0, last: Math.max(0, chosenWords.length - 1) }, s, chosenText)).split(/\s+/).slice(0, 9).join(" ").replace(/[,.;:!?۔؟।]+$/, "") || chosenText.split(/\s+/).slice(0, 9).join(" "),
+        description: truncate(chosenText, 180),
+        hashtags: defaultHashtags(job.options.audience),
+        reason: "You chose this exact moment. It is kept even if other clips score higher.",
+        score: 100,
+        forced: true
+      };
+      const before = analysis.highlights || [];
+      const remaining = before.filter((h) => Math.min(h.end, forced.end) - Math.max(h.start, forced.start) <= 1);
+      analysis = { ...analysis, highlights: [forced, ...remaining].map((h, i) => ({ ...h, id: `h${i + 1}` })) };
+      log(`Included the exact moment you asked for: ${fmtDur(fs2)} → ${fmtDur(forced.end)}.`);
+    }
+  }
   project.analysis = analysis;
   if (!reuseAnalysis) {
     await node_fs.promises.writeFile(path.join(job.outputDir, "analysis.json"), JSON.stringify(analysis, null, 2));
@@ -13836,6 +13860,7 @@ async function runPipeline(job, emit, signal, hooks = {}) {
           index: i,
           words: transcript.words,
           settings: look,
+          mediaLibrary: job.mediaLibrary,
           outDir: job.outputDir,
           encoderArgs: enc.videoArgs,
           onEncoderFallback: (encoder) => {

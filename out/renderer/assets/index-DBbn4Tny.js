@@ -15880,6 +15880,17 @@ const useStore = create((set, get) => ({
       await get().refreshProjects();
     }
   },
+  quickClean: async () => {
+    set({ storageBusy: true });
+    try {
+      await window.clipie.storage.clearTemp();
+      await window.clipie.storage.clearDownloads();
+    } finally {
+      set({ storageBusy: false });
+      await get().refreshStorage();
+      await get().refreshProjects();
+    }
+  },
   checkForUpdate: async () => set({ update: await window.clipie.updates.check() }),
   downloadUpdate: async () => set({ update: await window.clipie.updates.download() }),
   installUpdate: async () => window.clipie.updates.install(),
@@ -16011,13 +16022,14 @@ const useStore = create((set, get) => ({
     const key = clipKey(projectId, highlightId);
     const settings = get().clipDraft[key];
     if (!settings) return;
+    const mediaLibrary = get().settings?.mediaLibrary || (await window.clipie.settings.get()).mediaLibrary;
     set((s) => ({
       clipProgress: { ...s.clipProgress, [key]: { percent: 0, message: "Starting…" } },
       clipError: { ...s.clipError, [key]: "" }
     }));
     try {
       const texts = await attachTextCards(settings.texts, textFontFor(settings.captionStyle, settings.captionFont));
-      await window.clipie.jobs.renderClip(projectId, highlightId, { ...settings, texts });
+      await window.clipie.jobs.renderClip(projectId, highlightId, { ...settings, texts, ...mediaLibrary ? { mediaLibrary } : {} });
     } catch (err) {
       set((s) => {
         const progress = { ...s.clipProgress };
@@ -20920,7 +20932,7 @@ function StepDetails() {
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(MoreOptions, { open: Boolean(settings?.clipsDir || opts.rangeStart !== void 0 || opts.rangeEnd !== void 0 || opts.resolution && opts.resolution !== "auto"), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(MoreOptions, { open: Boolean(settings?.clipsDir || opts.rangeStart !== void 0 || opts.rangeEnd !== void 0 || opts.forceStart !== void 0 || opts.forceEnd !== void 0 || opts.resolution && opts.resolution !== "auto"), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-2 gap-5", children: [
         !live && sourceDuration > 30 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "col-span-2", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           RangePicker,
@@ -20932,6 +20944,15 @@ function StepDetails() {
             onChange: (range) => setDraftOpts({ rangeStart: range.start, rangeEnd: range.end })
           }
         ) }),
+        !live && sourceDuration > 30 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "col-span-2 rounded-lg p-3", style: { border: "1px solid var(--color-line)", background: "var(--color-bg-2)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12px] font-medium", children: "Force this exact moment" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] mb-2", style: { color: "var(--color-muted)" }, children: "This time range always becomes a clip, even if SNU Clipper's picker would skip it." }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(TimeField, { label: "From", value: opts.forceStart ?? 0, max: sourceDuration, onChange: (v) => setDraftOpts({ forceStart: v }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(TimeField, { label: "To", value: opts.forceEnd ?? Math.min(sourceDuration, 60), max: sourceDuration, onChange: (v) => setDraftOpts({ forceEnd: v }) }),
+            (opts.forceStart !== void 0 || opts.forceEnd !== void 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn btn-ghost text-[12px]", onClick: () => setDraftOpts({ forceStart: void 0, forceEnd: void 0 }), children: "Clear" })
+          ] })
+        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "col-span-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { className: "label", children: "Audience" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { className: "field", value: opts.audience, onChange: (e) => setDraftOpts({ audience: e.target.value }), placeholder: "software developers" })
@@ -24314,7 +24335,7 @@ function ProviderModel({ id }) {
 }
 const GB = 1024 * 1024 * 1024;
 function StoragePage() {
-  const { storage, storageBusy, refreshStorage, clearTemp, clearDownloads, deleteAllModels, init, settings, updateSettings } = useStoreKeys("storage", "storageBusy", "refreshStorage", "clearTemp", "clearDownloads", "deleteAllModels", "init", "settings", "updateSettings");
+  const { storage, storageBusy, refreshStorage, clearTemp, clearDownloads, quickClean, deleteAllModels, init, settings, updateSettings } = useStoreKeys("storage", "storageBusy", "refreshStorage", "clearTemp", "clearDownloads", "quickClean", "deleteAllModels", "init", "settings", "updateSettings");
   const keep = Boolean(settings?.keepDownloads);
   reactExports.useEffect(() => {
     void refreshStorage();
@@ -24326,6 +24347,28 @@ function StoragePage() {
       sub: "What SNU Clipper keeps on this computer, and how to free space.",
       children: !storage ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-sm", style: { color: "var(--color-muted)" }, children: "Measuring…" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(DiskCard, {}),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card p-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-sm font-medium", children: "Quick clean" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px]", style: { color: "var(--color-muted)" }, children: "Clears leftover temp files and old downloaded videos. Your clips and projects stay." })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn", disabled: storageBusy || !(storage.tempBytes || storage.downloadsBytes), onClick: () => quickClean(), children: storageBusy ? "Cleaning…" : "Clean now" })
+          ] }),
+          storage.projectSizes?.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] mb-1.5", style: { color: "var(--color-muted)" }, children: "Biggest projects" }),
+            ...storage.projectSizes.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3 py-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[12px] truncate", title: x.outputDir, children: x.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-2 shrink-0", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] tabular-nums", style: { color: "var(--color-muted)" }, children: formatBytes(x.bytes) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { className: "btn btn-ghost", onClick: () => window.clipie.files.openPath(x.outputDir), children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(FolderOpen, { size: 14 }),
+                  " Open"
+                ] })
+              ] })
+            ] }, x.id))
+          ] })
+        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card divide-y", style: { borderColor: "var(--color-line)" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             Row,
@@ -25478,7 +25521,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       inputPathKey: "inputPath",
       sourceUrlKey: "sourceUrl",
       projectNameKey: "projectName",
-      stripFromDefaults: ["texts", "transcript", "music", "rangeStart", "rangeEnd"]
+      stripFromDefaults: ["texts", "transcript", "music", "rangeStart", "rangeEnd", "forceStart", "forceEnd"]
     });
 
     function bridge() { try { return window.clipie || null; } catch (_) { return null; } }
@@ -27630,7 +27673,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             '<button type="button" class="nzm-close" data-act="close" aria-label="Close media library">&times;</button>' +
           '</div>' +
           '<div class="nzm-body">' +
-            '<div class="nzm-note">' + ICON.folder + '<span>Only files from folders you choose. Nothing is uploaded, nothing is bundled, nothing is downloaded.</span></div>' +
+            '<div class="nzm-note">' + ICON.folder + '<span>New clips get B-roll and music automatically. Only files from folders you choose — nothing is uploaded or downloaded.</span></div>' +
             '<div class="nzm-row" data-row="broll">' +
               '<div class="nzm-row__head"><span class="nzm-row__title">B-roll folder</span><span class="nzm-row__meta" id="nzm-broll-count">&mdash;</span></div>' +
               '<div class="nzm-row__path" id="nzm-broll-path">Not chosen yet</div>' +
@@ -27650,7 +27693,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             '<div class="nzm-apply">' +
               '<label class="nzm-label" for="nzm-project">Re-apply to a project</label>' +
               '<select id="nzm-project" class="nzm-select" aria-label="Project to re-render"></select>' +
-              '<p class="nzm-row__hint">Re-renders every finished clip with the current media settings. Old clips do not change until you do this.</p>' +
+              '<p class="nzm-row__hint">New clips use these settings as they are made. For clips you already made, re-render them here.</p>' +
               '<button type="button" class="nzm-btn nzm-btn--primary nzm-btn--sm" id="nzm-apply" data-act="apply-all">' + ICON.check + ' Apply media to all clips</button>' +
             '</div>' +
             '<div class="nzm-list" id="nzm-list" role="list"></div>' +

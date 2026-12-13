@@ -163,7 +163,8 @@ async function load() {
       accent: isAccent(raw.accent) ? raw.accent : void 0,
       welcomeSeen: raw.welcomeSeen === true,
       desktopShortcutCreated: raw.desktopShortcutCreated === true,
-      defaults: { ...base.defaults, ...raw.defaults ?? {} }
+      defaults: { ...base.defaults, ...raw.defaults ?? {} },
+      ...raw.mediaLibrary && typeof raw.mediaLibrary === "object" ? { mediaLibrary: raw.mediaLibrary } : {}
     };
     merged.transcription = providerForPlan(merged.plan);
     cache$2 = merged;
@@ -244,7 +245,8 @@ async function getSettings() {
     accent: s.accent ?? DEFAULT_APPEARANCE.accent,
     welcomeSeen: s.welcomeSeen === true,
     desktopShortcutCreated: s.desktopShortcutCreated === true,
-    defaults: s.defaults
+    defaults: s.defaults,
+    ...s.mediaLibrary ? { mediaLibrary: s.mediaLibrary } : {}
   };
 }
 async function providerSecrets(id) {
@@ -320,6 +322,7 @@ async function updateSettings(u) {
   if (isAccent(u.accent)) s.accent = u.accent;
   if (u.defaults) s.defaults = { ...s.defaults, ...u.defaults };
   if (u.welcomeSeen !== void 0) s.welcomeSeen = Boolean(u.welcomeSeen);
+  if (u.mediaLibrary !== void 0) s.mediaLibrary = u.mediaLibrary;
   await save$1(s);
   return getSettings();
 }
@@ -611,6 +614,12 @@ async function storageOverview(outputDir) {
     tempBytes += await dirSize(path.join(p.outputDir, WORK_DIR_NAME));
     if (p.sourceUrl && !p.sourceRemoved && p.status === "done") downloadsBytes += await dirSize(path.join(p.outputDir, "source"));
   }
+  const projectSizes = (await Promise.all(projects.map(async (p) => ({
+    id: p.id,
+    name: p.name || "Untitled project",
+    outputDir: p.outputDir,
+    bytes: await dirSize(p.outputDir)
+  })))).sort((a, b) => b.bytes - a.bytes).slice(0, 5);
   return {
     downloadsBytes,
     clipsDir: (await getSettings()).clipsDir,
@@ -620,6 +629,7 @@ async function storageOverview(outputDir) {
     diskTotalBytes: disk.total,
     projectsBytes: Math.max(0, outputBytes - tempBytes),
     projectCount: projects.length,
+    projectSizes,
     modelsBytes,
     tempBytes
   };
@@ -2476,6 +2486,7 @@ async function runEngine(entry, _outputRoot, offset, soundPath) {
     fontsDir: fontsDir(),
     memeLibraryPath: memeLibraryPath(),
     memesDir: memesDir(),
+    mediaLibrary: settings.mediaLibrary,
     encoder: await hardware.sessionEncoder(bins),
     appVersion: electron.app.getVersion()
   };
