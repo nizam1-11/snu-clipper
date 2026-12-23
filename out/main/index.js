@@ -163,6 +163,7 @@ async function load() {
       accent: isAccent(raw.accent) ? raw.accent : void 0,
       welcomeSeen: raw.welcomeSeen === true,
       desktopShortcutCreated: raw.desktopShortcutCreated === true,
+      cleanExtrasOnFinish: raw.cleanExtrasOnFinish !== false,
       defaults: { ...base.defaults, ...raw.defaults ?? {} },
       ...raw.mediaLibrary && typeof raw.mediaLibrary === "object" ? { mediaLibrary: raw.mediaLibrary } : {}
     };
@@ -245,6 +246,7 @@ async function getSettings() {
     accent: s.accent ?? DEFAULT_APPEARANCE.accent,
     welcomeSeen: s.welcomeSeen === true,
     desktopShortcutCreated: s.desktopShortcutCreated === true,
+    cleanExtrasOnFinish: s.cleanExtrasOnFinish !== false,
     defaults: s.defaults,
     ...s.mediaLibrary ? { mediaLibrary: s.mediaLibrary } : {}
   };
@@ -322,6 +324,7 @@ async function updateSettings(u) {
   if (isAccent(u.accent)) s.accent = u.accent;
   if (u.defaults) s.defaults = { ...s.defaults, ...u.defaults };
   if (u.welcomeSeen !== void 0) s.welcomeSeen = Boolean(u.welcomeSeen);
+  if (u.cleanExtrasOnFinish !== void 0) s.cleanExtrasOnFinish = Boolean(u.cleanExtrasOnFinish);
   if (u.mediaLibrary !== void 0) s.mediaLibrary = u.mediaLibrary;
   await save$1(s);
   return getSettings();
@@ -633,6 +636,22 @@ async function storageOverview(outputDir) {
     modelsBytes,
     tempBytes
   };
+}
+const EXTRA_FILE_RE = /\.(jpg|jpeg|png|webp|ass|srt|vtt|txt|md|json|log|tmp)$/i;
+async function cleanProjectExtras(project) {
+  if (!project || project.status !== "done") return 0;
+  let entries;
+  try { entries = await node_fs.promises.readdir(project.outputDir, { withFileTypes: true }); }
+  catch { return 0; }
+  let freed = 0;
+  for (const e of entries) {
+    if (!e.isFile() || e.name === "project.json" || !EXTRA_FILE_RE.test(e.name)) continue;
+    const file2 = path.join(project.outputDir, e.name);
+    const size = await node_fs.promises.stat(file2).then((s) => s.size).catch(() => 0);
+    const ok = await node_fs.promises.rm(file2, { force: true }).then(() => true, () => false);
+    if (ok) freed += size;
+  }
+  return freed;
 }
 async function clearTemp(outputDir) {
   let freed = 0;
@@ -2514,6 +2533,7 @@ async function runEngine(entry, _outputRoot, offset, soundPath) {
       running$1.delete(id);
       if (soundPath) void node_fs.promises.rm(soundPath, { force: true }).catch(() => void 0);
       void writeProject(entry.project);
+      void getSettings().then((s) => { if (s.cleanExtrasOnFinish !== false) void cleanProjectExtras(entry.project); });
       broadcast$2({ ...ev, project: entry.project });
       return;
     } else if (ev.type === "failed") {
@@ -2555,6 +2575,7 @@ function keepLiveClips(entry, error) {
   entry.project = done;
   running$1.delete(id);
   void writeProject(done);
+  void getSettings().then((s) => { if (s.cleanExtrasOnFinish !== false) void cleanProjectExtras(done); });
   broadcast$2({ type: "done", projectId: id, project: done });
   return true;
 }
@@ -2601,6 +2622,7 @@ async function runLiveEngine(entry, streamUrl, simulate) {
       entry.project = { ...ev.project, name: entry.project.name, sourceUrl: entry.project.sourceUrl };
       running$1.delete(id);
       void writeProject(entry.project);
+      void getSettings().then((s) => { if (s.cleanExtrasOnFinish !== false) void cleanProjectExtras(entry.project); });
       broadcast$2({ ...ev, project: entry.project });
       return;
     }
@@ -3850,6 +3872,14 @@ function registerIpc() {
   electron.ipcMain.handle("storage:overview", async () => storageOverview((await getSettings()).outputDir));
   electron.ipcMain.handle("storage:clearTemp", async () => clearTemp((await getSettings()).outputDir));
   electron.ipcMain.handle("storage:clearDownloads", async () => clearDownloads((await getSettings()).outputDir));
+  electron.ipcMain.handle("storage:cleanExtras", async () => {
+    let freed = 0;
+    for (const p of await listProjectSummaries((await getSettings()).outputDir)) {
+      if (p.status !== "done" || isRunning(p.id)) continue;
+      freed += await cleanProjectExtras(await readProject(p.outputDir) ?? p);
+    }
+    return freed;
+  });
   electron.ipcMain.handle("settings:pickClipsDir", async (e) => {
     const win = electron.BrowserWindow.fromWebContents(e.sender);
     const current2 = (await getSettings()).clipsDir;

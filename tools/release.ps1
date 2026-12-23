@@ -121,6 +121,7 @@ Write-Host "[1/8] package.json -> v$Version"
 
 # --- 2. README links -------------------------------------------------------
 $readmePath = Join-Path $root 'README.md'
+if ((Get-Item -LiteralPath $readmePath).Length -gt 1MB) { Pop-Location; throw 'README.md is over 1 MB; fix it before releasing.' }
 $readme = Get-Content -LiteralPath $readmePath -Raw
 $readme = [regex]::Replace($readme, 'SNU-Clipper-Setup-v\d+\.\d+\.\d+\.exe', $setupName)
 $readme = [regex]::Replace($readme, 'SNU-Clipper-v\d+\.\d+\.\d+-win-x64\.zip', $zipName)

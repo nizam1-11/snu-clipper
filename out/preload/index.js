@@ -82,6 +82,7 @@ const api = {
     overview: () => electron.ipcRenderer.invoke("storage:overview"),
     clearTemp: () => electron.ipcRenderer.invoke("storage:clearTemp"),
     clearDownloads: () => electron.ipcRenderer.invoke("storage:clearDownloads"),
+    cleanExtras: () => electron.ipcRenderer.invoke("storage:cleanExtras"),
     deleteAllModels: () => electron.ipcRenderer.invoke("storage:deleteAllModels")
   },
   files: {

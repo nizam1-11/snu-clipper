@@ -15891,6 +15891,15 @@ const useStore = create((set, get) => ({
       await get().refreshProjects();
     }
   },
+  cleanExtras: async () => {
+    set({ storageBusy: true });
+    try {
+      await window.clipie.storage.cleanExtras();
+    } finally {
+      set({ storageBusy: false });
+      await get().refreshStorage();
+    }
+  },
   checkForUpdate: async () => set({ update: await window.clipie.updates.check() }),
   downloadUpdate: async () => set({ update: await window.clipie.updates.download() }),
   installUpdate: async () => window.clipie.updates.install(),
@@ -22744,6 +22753,7 @@ function ClipsTab({ project }) {
     void window.clipie.files.poster(project.options.inputPath, highlight.start + 1).then((p) => {
       if (!alive) return;
       if (!p && clip?.thumbnailPath) setPoster({ url: window.clipie.files.mediaUrl(clip.thumbnailPath), width: clip.width, height: clip.height, duration: 0 });
+      else if (!p && clip?.filePath) void window.clipie.files.poster(clip.filePath, 0.3).then((q) => { if (alive) setPoster(q); });
       else setPoster(p);
     });
     return () => {
@@ -24335,7 +24345,7 @@ function ProviderModel({ id }) {
 }
 const GB = 1024 * 1024 * 1024;
 function StoragePage() {
-  const { storage, storageBusy, refreshStorage, clearTemp, clearDownloads, quickClean, deleteAllModels, init, settings, updateSettings } = useStoreKeys("storage", "storageBusy", "refreshStorage", "clearTemp", "clearDownloads", "quickClean", "deleteAllModels", "init", "settings", "updateSettings");
+  const { storage, storageBusy, refreshStorage, clearTemp, clearDownloads, quickClean, cleanExtras, deleteAllModels, init, settings, updateSettings } = useStoreKeys("storage", "storageBusy", "refreshStorage", "clearTemp", "clearDownloads", "quickClean", "cleanExtras", "deleteAllModels", "init", "settings", "updateSettings");
   const keep = Boolean(settings?.keepDownloads);
   reactExports.useEffect(() => {
     void refreshStorage();
@@ -24367,6 +24377,19 @@ function StoragePage() {
                 ] })
               ] })
             ] }, x.id))
+          ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card p-5", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between gap-3", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-sm font-medium", children: "Only videos in finished projects" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px]", style: { color: "var(--color-muted)" }, children: "When a project finishes, remove thumbnails, subtitles, transcripts and analysis files. Clip videos stay." })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn btn-ghost", disabled: storageBusy, onClick: () => cleanExtras(), children: "Clean finished projects" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex items-center gap-2 mt-3 text-[12px] cursor-pointer", style: { color: "var(--color-muted)" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: settings?.cleanExtrasOnFinish !== false, onChange: (e) => void updateSettings({ cleanExtrasOnFinish: e.target.checked }) }),
+            " Do this automatically when a project completes"
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card divide-y", style: { borderColor: "var(--color-line)" }, children: [
